@@ -1,0 +1,124 @@
+site_name: heliolinc_gpu
+site_description: GPU-ready HelioLinC linking of asteroid detections with heliocentric (r, ṙ) hypotheses
+site_author: Siegfried Eggl
+site_url: https://eggls6.github.io/heliolinc-gpu/
+repo_url: https://github.com/eggls6/heliolinc-gpu
+repo_name: eggls6/heliolinc-gpu
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  logo: assets/logo.svg
+  favicon: assets/favicon.svg
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: deep orange
+      toggle: { icon: material/weather-night, name: Switch to dark mode }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: amber
+      toggle: { icon: material/weather-sunny, name: Switch to light mode }
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+
+extra_css:
+  - stylesheets/extra.css
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - def_list
+  - footnotes
+  - tables
+  - toc: { permalink: true }
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - { name: mermaid, class: mermaid, format: !!python/name:pymdownx.superfences.fence_code_format }
+  - pymdownx.tabbed: { alternate_style: true }
+  - pymdownx.highlight: { anchor_linenums: true }
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.arithmatex: { generic: true }
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [.]
+          options:
+            docstring_style: google
+            docstring_options:
+              warn_missing_types: false
+            show_source: true
+            show_root_heading: true
+            show_root_full_path: false
+            members_order: source
+            separate_signature: true
+            line_length: 88
+            docstring_section_style: list
+            show_signature_annotations: false
+            merge_init_into_class: true
+            heading_level: 2
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - Installation: getting-started/installation.md
+      - Quickstart: getting-started/quickstart.md
+      - How it works: getting-started/how-it-works.md
+  - User guide:
+      - Input data: guide/input-data.md
+      - Hypotheses: guide/hypotheses.md
+      - Tracklets: guide/tracklets.md
+      - Light time and self-consistent r(t): guide/light-time.md
+      - Clustering: guide/clustering.md
+      - Mean-state filtering and χ² ranking: guide/ranking.md
+      - Multiple observing stations: guide/multi-station.md
+      - Running on a GPU: guide/gpu.md
+      - Scaling up: guide/scaling.md
+      - Output: guide/output.md
+  - Examples:
+      - Synthetic opposition field: examples/synthetic.md
+      - Earth plus L2: examples/two-stations.md
+      - Python API: examples/python-api.md
+      - LSST cadence: examples/lsst.md
+  - Reference:
+      - Command line: reference/cli.md
+      - Python API:
+          - HelioLinC: reference/api/linker.md
+          - Backend: reference/api/backend.md
+          - Tracklets: reference/api/tracklets.md
+          - Geometry: reference/api/geometry.md
+          - Propagation: reference/api/propagate.md
+          - Clustering: reference/api/cluster.md
+          - Statistics: reference/api/stats.md
+          - χ² refinement: reference/api/chi2.md
+          - Synthetic data: reference/api/synthetic.md
+          - Constants: reference/api/constants.md
+  - Validation: validation.md
+  - Changelog: changelog.md

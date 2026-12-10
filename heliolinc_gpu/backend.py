@@ -1,0 +1,47 @@
+"""Array backend: CuPy on a GPU when available, otherwise NumPy. All hot code is written against `xp`."""
+import numpy as np
+
+try:
+    import cupy as _cp
+    _HAS_GPU = _cp.cuda.runtime.getDeviceCount() > 0
+except Exception:  # no cupy, no driver or no device
+    _cp, _HAS_GPU = None, False
+
+
+class Backend:
+    """Array backend used by all per-hypothesis code.
+
+    Args:
+        use_gpu: True forces CuPy (raises if no CUDA device), False forces NumPy, None picks the GPU
+            when one is available.
+
+    Attributes:
+        xp: `cupy` or `numpy`.
+        sparse, csgraph: matching sparse-matrix and graph modules (cupyx or scipy).
+        gpu: whether the GPU is used.
+    """
+
+    def __init__(self, use_gpu=None):
+        if use_gpu is None:
+            use_gpu = _HAS_GPU
+        if use_gpu and not _HAS_GPU:
+            raise RuntimeError('use_gpu=True but no CuPy/CUDA device is available')
+        self.gpu = bool(use_gpu)
+        if self.gpu:
+            import cupyx.scipy.sparse as sparse
+            import cupyx.scipy.sparse.csgraph as csgraph
+            self.xp, self.sparse, self.csgraph = _cp, sparse, csgraph
+        else:
+            import scipy.sparse as sparse
+            import scipy.sparse.csgraph as csgraph
+            self.xp, self.sparse, self.csgraph = np, sparse, csgraph
+
+    def asarray(self, a, dtype=None):
+        return self.xp.asarray(a, dtype=dtype)
+
+    def host(self, a):
+        """Copy an array to host memory as a NumPy array."""
+        return _cp.asnumpy(a) if self.gpu else np.asarray(a)
+
+    def __repr__(self):
+        return f'Backend({"cupy/GPU" if self.gpu else "numpy/CPU"})'

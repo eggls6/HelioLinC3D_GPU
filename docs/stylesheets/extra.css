@@ -1,0 +1,11 @@
+:root { --hl-sun: #ffb52e; --hl-arc: #5ce1e6; }
+.hl-hero { display: flex; gap: 2rem; align-items: center; margin: 1rem 0 2rem; }
+.hl-hero img { width: 150px; height: 150px; flex: none; filter: drop-shadow(0 6px 18px rgba(27,31,59,.35)); }
+.hl-hero h1 { margin: 0 0 .4rem; font-weight: 700; }
+.hl-hero p { margin: .2rem 0; font-size: .95rem; }
+@media screen and (max-width: 640px) { .hl-hero { flex-direction: column; text-align: center; } }
+.md-typeset .grid.cards > ul > li { border-radius: .6rem; }
+.md-typeset table:not([class]) th { white-space: nowrap; }
+.hl-hero > div h1 { font-size: 1.9rem; line-height: 1.2; color: var(--md-default-fg-color); }
+.hl-hero > p { flex: none; margin: 0; }
+.md-typeset .hl-hero img { width: 150px; max-width: none; height: auto; }
