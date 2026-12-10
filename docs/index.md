@@ -36,8 +36,7 @@ heliolinc3d-gpu evaluate demo.csv linkages.csv
 
 ## See it in action
 
-A simulated night sky seen through the Rubin Observatory's LSST camera: detections of asteroids and false alarms over
-six nights, and how HelioLinC3D_GPU sorts them into objects. Press play, or drag the slider.
+A simulated night sky seen through the Rubin Observatory: detections of asteroids and false positive detections due to noise over six nights, and how HelioLinC3D_GPU sorts them into objects. Press play, or drag the slider.
 
 <div class="hl-anim" data-src="assets/linking-animation.json"></div>
 
