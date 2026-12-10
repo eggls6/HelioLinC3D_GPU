@@ -6,14 +6,20 @@ hide:
 <div class="hl-hero" markdown>
 <img src="assets/logo.svg" alt="HelioLinC3D_GPU logo">
 <div markdown>
-<h1>Link asteroid detections from large surveys, on CPU or GPU</h1>
+<h1>Linking asteroid detections from large surveys, on CPU or GPU</h1>
 
-A survey telescope sees each asteroid only as a moving dot, a few times per night, and never knows which
-dot is which. **HelioLinC3D_GPU** solves this *linking* problem: it finds the detections from different nights
-that belong to the same object, so that each group can be turned into an orbit and a discovery. It does this by
-trying many guesses of how far the object is from the Sun, and keeping the groups of detections that line up on a
-single orbit. It is built for data sets the size of the Vera C. Rubin Observatory's LSST, and it runs on CPUs or
-GPUs.
+Asteroids are small rocky remnants of the beginning of our Solar System. With the exception of the odd near-Earth
+asteroid crossing the Earth's path, most of them orbit the Sun at distances of hundreds of millions of kilometers.
+Survey telescopes detect most asteroids only as a speck of light, often difficult to distinguish from background
+stars. Asteroids, however, move with respect to the stellar background, so they can be detected through difference
+imaging or "blinking". Large survey telescopes such as the Vera C. Rubin Observatory detect millions of asteroids on
+a regular basis. If those are not already known, they appear as tiny dots that change their place on the night sky
+with time. Since those dots do not carry labels, finding out which dot belongs to which asteroid can be challenging.
+**HelioLinC3D_GPU** solves this *linking* problem: it finds the detections from different nights that belong to the
+same object, so that each group can be turned into an orbit and a discovery. It does this by "guessing" missing
+information such as how far the object is from the Sun, and keeping the groups of detections that, after some
+manipulation, line up on a single orbit. HelioLinC3D_GPU runs on CPUs or GPUs and was built for discovering
+asteroids in big data sets the size of the Vera C. Rubin Observatory's LSST. Happy asteroid hunting!
 </div>
 </div>
 
@@ -27,6 +33,13 @@ heliolinc3d-gpu evaluate demo.csv linkages.csv
 [Install](getting-started/installation.md){ .md-button .md-button--primary }
 [Run the quickstart](getting-started/quickstart.md){ .md-button }
 [Browse the options](reference/cli.md){ .md-button }
+
+## See it in action
+
+A simulated night sky seen through the Rubin Observatory's LSST camera: detections of asteroids and false alarms over
+six nights, and how HelioLinC3D_GPU sorts them into objects. Press play, or drag the slider.
+
+<div class="hl-anim" data-src="assets/linking-animation.json"></div>
 
 ## From detections to ranked linkages
 

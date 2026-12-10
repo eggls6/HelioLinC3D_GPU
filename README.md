@@ -28,6 +28,7 @@ result = L.run(hg.hypothesis_grid())               # DataFrame sorted by chi2_re
 | --- | --- |
 | `heliolinc3d_gpu/` | The package: `linker`, `tracklets`, `geometry`, `propagate`, `cluster`, `stats`, `chi2`, `backend`, `synthetic`, `cli` |
 | `tests/` | pytest suite (propagation vs SPICE, DBSCAN vs scikit-learn, end-to-end linking, CLI) |
+| `examples/animation/` | Simulates and links the LSST field shown in the docs animation |
 | `examples/lsst/` | LSST-cadence simulation and evaluation scripts used for validation |
 | `docs/`, `mkdocs.yml` | MkDocs Material site, deployed to GitHub Pages by `.github/workflows/docs.yml` |
 

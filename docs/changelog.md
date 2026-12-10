@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.6 (2026-12)
+
+- Docs: new home-page introduction ("Linking asteroid detections from large surveys, on CPU or GPU").
+- Docs: "See it in action", an animation of HelioLinC3D_GPU linking a simulated LSST field: nine pointings of
+  the LSST focal plane (189 CCDs), six nights, blinking, tracklets, one distance hypothesis moving every tracklet to
+  a common time, and the final linkages. It is a dependency-free canvas script
+  (`docs/javascripts/linking-animation.js`); its data come from `examples/animation/make_animation_data.py`, which
+  simulates, links and writes `docs/assets/linking-animation.json`.
+
 ## 0.2.5 (2026-12)
 
 - Docs: University of Illinois Urbana-Champaign colours (Illini Blue and Orange) in light and dark mode.
