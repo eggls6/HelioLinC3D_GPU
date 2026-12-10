@@ -13,6 +13,7 @@ pip install "heliolinc3d-gpu[gpu] @ git+https://github.com/eggls6/HelioLinC3D_GP
 heliolinc3d-gpu simulate demo.csv                    # small synthetic survey with truth
 heliolinc3d-gpu link demo.csv -o linkages.csv        # 180 (r, rdot) hypotheses, ranked by chi2
 heliolinc3d-gpu evaluate demo.csv linkages.csv
+heliolinc3d-gpu link season.csv --window-nights 14 --step-nights 1   # rolling windows for long data sets
 ```
 
 ```python

@@ -89,4 +89,5 @@ grouping that keeps tracklet partners together, for example 12-hour blocks.
 
 All detections in one table are linked together, with \(t_\mathrm{ref}\) at the middle of the window by default.
 The validation runs used 14-day windows. Longer windows give more nights but make the arrows of non-circular orbits
-spread further. Split long surveys into overlapping windows and merge the linkages.
+spread further. For longer data sets, use [rolling windows](../guide/rolling.md) (`--window-nights 14 --step-nights 1`),
+which link overlapping windows and merge the linkages.

@@ -36,6 +36,9 @@ obsIds,n_obs,n_nights,r,rdot,root,var_pos,var_vel,chi2,dof,chi2_red,x,y,z,vx,vy,
 2486 2906 3325 3740 4155 4559,6,3,3.1023894,0.01,1,4.2858792e-07,4.1864413e-08,0.39192866,6,0.065321443,2.4126147,-0.040361527,0.17874403,-0.00046463909,0.011904826,-0.00095814054,61000.012
 ```
 
+Runs with [rolling windows](../guide/rolling.md) add `window_start`, `window_end`, `n_windows` and `n_merged`,
+and each row's `epoch` is the middle of its own window or joined arc.
+
 ## File formats
 
 The command line picks the format from the extension of `-o`:

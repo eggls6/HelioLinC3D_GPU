@@ -1,6 +1,6 @@
 # Command line
 
-Installing the package provides the `heliolinc3d-gpu` command with three subcommands. The help text below is from version 0.2.3.
+Installing the package provides the `heliolinc3d-gpu` command with three subcommands. The help text below is from version 0.2.4.
 
 ## heliolinc3d-gpu simulate
 
@@ -37,6 +37,8 @@ usage: heliolinc3d-gpu link [-h] [-o OUTPUT] [--r-min R_MIN] [--r-max R_MAX] [--
                             [--fixed-radius] [--tscale TSCALE] [--min-samples MIN_SAMPLES]
                             [--min-nights MIN_NIGHTS] [--trim TRIM] [--var-limit VAR_LIMIT]
                             [--chi2-iters CHI2_ITERS] [--chi2-max CHI2_MAX]
+                            [--window-nights WINDOW_NIGHTS] [--step-nights STEP_NIGHTS]
+                            [--merge {union,subset,exact,none}] [--merge-chi2 MERGE_CHI2]
                             [--device {auto,gpu,cpu}] [--workers WORKERS] [-v]
                             detections
 
@@ -89,10 +91,25 @@ clustering and filtering:
                         maximum Levenberg-Marquardt iterations (default: 100)
   --chi2-max CHI2_MAX   keep linkages with chi2_red below this; keep all if unset
 
+rolling windows:
+  --window-nights WINDOW_NIGHTS
+                        link in rolling windows of this many nights; one window over all data if
+                        unset
+  --step-nights STEP_NIGHTS
+                        shift between rolling windows [nights] (default: 1)
+  --merge {union,subset,exact,none}
+                        combine windows: join overlapping linkages into refitted arcs (union),
+                        drop contained subsets (subset), drop repeated sets (exact), or keep all
+                        (default: union)
+  --merge-chi2 MERGE_CHI2
+                        merging only among linkages below this chi2_red; joined arcs must also fit
+                        below it (default: 10.0)
+
 execution:
   --device {auto,gpu,cpu}
                         array backend (default: auto)
-  --workers WORKERS     CPU processes (ignored on GPU) (default: 1)
+  --workers WORKERS     CPU processes: over hypotheses, or over windows when rolling (ignored on
+                        GPU) (default: 1)
   -v, --verbose         progress output
 ```
 
@@ -123,4 +140,7 @@ heliolinc3d-gpu link det.parquet -o neo.parquet --r-min 0.8 --r-max 2 --n-r 16 -
 
 # Earth + L2, pairs across stations
 heliolinc3d-gpu link det.parquet --cross-station --max-baseline 0.011 --rho-floor 0.5
+
+# a survey season in rolling 14-night windows, one arc per object
+heliolinc3d-gpu link season.parquet -o season.parquet --window-nights 14 --step-nights 1 --workers 16 --chi2-max 100
 ```

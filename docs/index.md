@@ -92,5 +92,6 @@ flowchart LR
 - To link your own survey, see the [input format](data/input.md), [hypotheses](guide/hypotheses.md) and the [output format](data/output.md).
 - To cite this code, or for the papers it builds on, see [references](references.md).
 - For Earth plus a spacecraft, see [multiple observing stations](guide/multi-station.md) and the [Earth plus L2 example](examples/two-stations.md).
+- For a survey season, see [rolling windows](guide/rolling.md).
 - For speed, see [running on a GPU](guide/gpu.md) and [scaling up](guide/scaling.md).
 - For how well it works, see [validation](validation.md).

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.4 (2026-12)
+
+- **Rolling linking windows** for long data sets: `heliolinc3d-gpu link --window-nights 14 --step-nights 1`, or
+  `hg.rolling(...)` in Python. Windows are linked independently, in parallel over `--workers`.
+- Merging across windows with `--merge`: `exact` (identical sets), `subset` (drop contained linkages), and
+  `union` (default). `union` joins overlapping linkages into one arc per object and refits a single two-body orbit.
+- New output columns for rolling runs: `window_start`, `window_end`, `n_windows`, `n_merged`.
+- New guide page: Rolling windows.
+
 ## 0.2.3 (2026-12)
 
 - New **References** page, with the HelioLinC3D paper (Cornwall et al. 2026, AJ, submitted), a citation block, and the

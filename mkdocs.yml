@@ -99,6 +99,7 @@ nav:
       - Mean-state filtering and χ² ranking: guide/ranking.md
       - Multiple observing stations: guide/multi-station.md
       - Running on a GPU: guide/gpu.md
+      - Rolling windows: guide/rolling.md
       - Scaling up: guide/scaling.md
   - Data formats:
       - data/index.md
@@ -120,6 +121,7 @@ nav:
           - Clustering: reference/api/cluster.md
           - Statistics: reference/api/stats.md
           - χ² refinement: reference/api/chi2.md
+          - Rolling windows: reference/api/rolling.md
           - Synthetic data: reference/api/synthetic.md
           - Constants: reference/api/constants.md
   - Validation: validation.md

@@ -2,6 +2,8 @@
 from .backend import Backend
 from .linker import HelioLinC, hypothesis_grid
 from .synthetic import make_synthetic, evaluate
+from .rolling import rolling, merge_windows, window_starts
 
-__version__ = '0.2.3'
-__all__ = ['Backend', 'HelioLinC', 'hypothesis_grid', 'make_synthetic', 'evaluate', '__version__']
+__version__ = '0.2.4'
+__all__ = ['Backend', 'HelioLinC', 'hypothesis_grid', 'make_synthetic', 'evaluate', 'rolling', 'merge_windows',
+           'window_starts', '__version__']

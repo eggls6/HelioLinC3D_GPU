@@ -75,6 +75,20 @@ def cmd_link(a):
     t0 = time.time()
     use_gpu = {'auto': None, 'gpu': True, 'cpu': False}[a.device]
     B = Backend(use_gpu)
+    if a.window_nights:
+        from .rolling import rolling, window_starts
+        det = read_table(a.detections)
+        if a.tref is not None:
+            raise SystemExit('--tref cannot be combined with --window-nights (each window uses its own epoch)')
+        kw.pop('tref')
+        n = len(window_starts(det.night.values, a.window_nights, a.step_nights))
+        print(f'{B}: {n} windows of {a.window_nights} nights, step {a.step_nights}; {len(hyps)} hypotheses each',
+              flush=True)
+        df = rolling(det, a.window_nights, a.step_nights, hyps, a.chi2_iters, a.chi2_max, a.merge, a.merge_chi2,
+                     backend=B, workers=a.workers, verbose=a.verbose, **kw)
+        write_result(df, a.output)
+        print(f'wrote {len(df)} linkages to {a.output} (total {time.time() - t0:.0f}s)')
+        return
     if B.gpu or a.workers <= 1:
         L = HelioLinC(read_table(a.detections), backend=B, **kw)
         print(f'{B}: {L.ntracklets} tracklets in {L.t_tracklets:.1f}s; {len(hyps)} hypotheses', flush=True)
@@ -170,9 +184,17 @@ def build_parser():
     g.add_argument('--var-limit', type=float, default=None, help='max cluster position spread [au^2]; no limit if unset')
     g.add_argument('--chi2-iters', type=int, default=100, help='maximum Levenberg-Marquardt iterations')
     g.add_argument('--chi2-max', type=float, default=None, help='keep linkages with chi2_red below this; keep all if unset')
+    g = l.add_argument_group('rolling windows')
+    g.add_argument('--window-nights', type=int, default=None,
+                   help='link in rolling windows of this many nights; one window over all data if unset')
+    g.add_argument('--step-nights', type=int, default=1, help='shift between rolling windows [nights]')
+    g.add_argument('--merge', choices=('union', 'subset', 'exact', 'none'), default='union',
+                   help='combine windows: join overlapping linkages into refitted arcs (union), drop contained '
+                        'subsets (subset), drop repeated sets (exact), or keep all')
+    g.add_argument('--merge-chi2', type=float, default=10.0, help='merging only among linkages below this chi2_red; joined arcs must also fit below it')
     g = l.add_argument_group('execution')
     g.add_argument('--device', choices=('auto', 'gpu', 'cpu'), default='auto', help='array backend')
-    g.add_argument('--workers', type=int, default=1, help='CPU processes (ignored on GPU)')
+    g.add_argument('--workers', type=int, default=1, help='CPU processes: over hypotheses, or over windows when rolling (ignored on GPU)')
     g.add_argument('-v', '--verbose', action='store_true', help='progress output')
     l.set_defaults(func=cmd_link)
 
