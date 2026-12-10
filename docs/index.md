@@ -30,14 +30,14 @@ heliolinc3d-gpu evaluate demo.csv linkages.csv
 
 ```mermaid
 flowchart LR
-  A[Detections<br/>RA, Dec, t, observer] --> B[Tracklets<br/>built once]
+  A["Detections<br/>RA, Dec, t, observer"] --> B["Tracklets<br/>built once"]
   B --> C{"For each (r, ṙ)<br/>hypothesis"}
-  C --> D[Project to the sphere<br/>both roots, light time,<br/>self-consistent r(t)]
-  D --> E[Propagate arrows<br/>to t_ref]
-  E --> F[Cluster in 6-D<br/>grid-hash DBSCAN]
-  F --> G[Mean-state filter]
-  G --> H[Merge all hypotheses]
-  H --> I[Batched χ² fit<br/>and ranking]
+  C --> D["Project to the sphere<br/>both roots, light time,<br/>self-consistent r(t)"]
+  D --> E["Propagate arrows<br/>to t_ref"]
+  E --> F["Cluster in 6-D<br/>grid-hash DBSCAN"]
+  F --> G["Mean-state filter"]
+  G --> H["Merge all hypotheses"]
+  H --> I["Batched χ² fit<br/>and ranking"]
 ```
 
 <div class="grid cards" markdown>
