@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.3 (2026-12)
+
+- New **References** page, with the HelioLinC3D paper (Cornwall et al. 2026, AJ, submitted), a citation block, and the
+  papers the code builds on. Methods pages cite them where they are used.
+- New **Data formats** section, with detailed input and output format pages: column types, units, frames, examples,
+  file formats and pitfalls. These replace the shorter guide pages.
+- The "Reference" tab is renamed **API**.
+
+## 0.2.2 (2026-12)
+
+- Docs: the home-page flowchart now parses in Mermaid 11.
+
+## 0.2.1 (2026-12)
+
+- Renamed to HelioLinC3D_GPU: package `heliolinc3d_gpu`, command and pip name `heliolinc3d-gpu`, repository
+  `eggls6/HelioLinC3D_GPU`, docs at https://eggls6.github.io/HelioLinC3D_GPU/.
+
 ## 0.2.0 (2026-12)
 
 Faster on CPU and GPU, with identical candidate linkages. The LSST low-elongation box takes 4.2 minutes instead of 20.

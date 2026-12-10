@@ -45,4 +45,4 @@ python -c "import heliolinc3d_gpu as hg; print(hg.Backend())"
 | `cupy-cuda12x` | GPU backend |
 | `pyarrow` | reading and writing `.parquet` |
 | `scikit-learn`, `spiceypy` | reference checks in the test suite |
-| `astropy` | observer positions for real data (see [input data](../guide/input-data.md)) |
+| `astropy` | observer positions for real data (see [input data](../data/input.md)) |

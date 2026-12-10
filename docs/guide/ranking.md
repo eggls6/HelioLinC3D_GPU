@@ -23,7 +23,8 @@ subsets of an object's detections remain separate candidates.
 
 ## χ² fit and ranking
 
-`chi2.refine` fits all candidates together. It runs Levenberg–Marquardt on the six-dimensional state at
+`chi2.refine` fits all candidates together. It runs Levenberg–Marquardt
+([Levenberg 1944; Marquardt 1963](../references.md#numerical-methods)) on the six-dimensional state at
 \(t_\mathrm{ref}\). The model is two-body motion, iterated for light time, using each detection's own observer.
 Residuals are measured in the tangent plane of each observed direction and weighted by `sigma_arcsec`. The
 normal equations of all clusters are accumulated with one `bincount` per term, so the whole fit is a handful

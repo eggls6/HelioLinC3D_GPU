@@ -92,7 +92,6 @@ nav:
       - Quickstart: getting-started/quickstart.md
       - How it works: getting-started/how-it-works.md
   - User guide:
-      - Input data: guide/input-data.md
       - Hypotheses: guide/hypotheses.md
       - Tracklets: guide/tracklets.md
       - Light time and self-consistent r(t): guide/light-time.md
@@ -101,13 +100,16 @@ nav:
       - Multiple observing stations: guide/multi-station.md
       - Running on a GPU: guide/gpu.md
       - Scaling up: guide/scaling.md
-      - Output: guide/output.md
+  - Data formats:
+      - data/index.md
+      - Input format: data/input.md
+      - Output format: data/output.md
   - Examples:
       - Synthetic opposition field: examples/synthetic.md
       - Earth plus L2: examples/two-stations.md
       - Python API: examples/python-api.md
       - LSST cadence: examples/lsst.md
-  - Reference:
+  - API:
       - Command line: reference/cli.md
       - Python API:
           - HelioLinC: reference/api/linker.md
@@ -121,4 +123,5 @@ nav:
           - Synthetic data: reference/api/synthetic.md
           - Constants: reference/api/constants.md
   - Validation: validation.md
+  - References: references.md
   - Changelog: changelog.md

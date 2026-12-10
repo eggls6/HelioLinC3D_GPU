@@ -7,7 +7,7 @@ or several ground sites can be linked in one run.
 ## What you need
 
 - `x_obs, y_obs, z_obs` for every detection, from that detection's own station
-  (see [input data](input-data.md#computing-observer-positions)).
+  (see [input data](../data/input.md#computing-observer-positions)).
 - A `station` column with an integer id per observatory.
 - A realistic `sigma_arcsec` per detection, if the stations have different astrometric quality.
 

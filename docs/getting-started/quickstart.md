@@ -35,7 +35,7 @@ The default grid has 180 hypotheses: 20 values of \(r\) from 0.8 to 4 au, times 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `1690 2102 2517 2937 3355 3770` | 6 | 3 | 3.38 | 0.010 | 0.063 | state at `epoch` | 61000.0 |
 
-See [output](../guide/output.md) for every column.
+See [output](../data/output.md) for every column.
 
 ## 4. Score it against the truth
 
@@ -66,4 +66,4 @@ print(hg.evaluate(df, result))
 good = result[result.chi2_red < 10]
 ```
 
-Next, read [how it works](how-it-works.md) or prepare [your own data](../guide/input-data.md).
+Next, read [how it works](how-it-works.md) or prepare [your own data](../data/input.md).

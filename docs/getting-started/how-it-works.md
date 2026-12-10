@@ -1,12 +1,14 @@
 # How it works
 
-HelioLinC turns the six-dimensional linking problem into many two-dimensional ones. Assume a heliocentric
+HelioLinC ([Holman et al. 2018](../references.md#heliolinc-and-heliolinc3d)) turns the six-dimensional linking
+problem into many two-dimensional ones. Assume a heliocentric
 distance \(r\) and radial velocity \(\dot r\) at a reference epoch \(t_\mathrm{ref}\). Then every pair of
 detections from the same night (a *tracklet*) gives a full heliocentric state, called an *arrow*. Propagate all
 arrows to \(t_\mathrm{ref}\). Arrows of the same object land in the same place in phase space, and a
 clustering step finds them. Repeat this over a grid of hypotheses and keep the best clusters.
 
-HelioLinC3D_GPU keeps this design. It changes where the work happens and adds the physics that matters for NEOs
+HelioLinC3D_GPU keeps this design, in the HelioLinC3D form ([Eggl et al. 2020](../references.md#heliolinc-and-heliolinc3d);
+[Heinze et al. 2022](../references.md#heliolinc-and-heliolinc3d); [Cornwall et al. 2026](../references.md#citing-heliolinc3d_gpu)). It changes where the work happens and adds the physics that matters for NEOs
 and for precise data.
 
 ## 1. Tracklets, once
@@ -56,14 +58,16 @@ See [light time](../guide/light-time.md).
 ## 3. Admissible arrows and propagation
 
 The arrow velocity is \(\mathbf v = (\mathbf P_j - \mathbf P_i)/(t'_j - t'_i)\). Arrows with
-\(v^2 \ge 2GM/r\) are not bound to the Sun and are dropped. This cut is from the admissible region of systematic
-ranging. The remaining arrows are propagated to \(t_\mathrm{ref}\) with a vectorised universal-variable Kepler
-solver (Laguerre–Conway iteration) that handles every conic.
+\(v^2 \ge 2GM/r\) are not bound to the Sun and are dropped. This cut comes from the admissible region
+([Milani et al. 2004](../references.md#orbit-determination-from-short-arcs)), as used in systematic ranging
+([Farnocchia et al. 2015](../references.md#orbit-determination-from-short-arcs)). The remaining arrows are propagated to \(t_\mathrm{ref}\) with a vectorised universal-variable Kepler
+solver ([Danby 1988](../references.md#numerical-methods); Laguerre iteration after
+[Conway 1986](../references.md#numerical-methods)) that handles every conic.
 
 ## 4. Clustering
 
 Arrows are clustered in \((\mathbf x, \mathbf v\,\tau)\), with \(\tau\) = `tscale` (a quarter of the window by
-default). The algorithm is DBSCAN on a uniform grid hash. Neighbour search is sort plus `searchsorted` over the
+default). The algorithm is DBSCAN ([Ester et al. 1996](../references.md#numerical-methods)) on a uniform grid hash. Neighbour search is sort plus `searchsorted` over the
 27 adjacent cells, and clusters are sparse connected components. This is pure array code, so it runs unchanged on
 the GPU, and it gives the same partition as scikit-learn.
 
@@ -77,7 +81,8 @@ Each cluster gets a trimmed mean state and a spread. An optional limit on the sp
 Candidates from all hypotheses and both roots are merged by their exact detection set. The copy kept is the
 one with the smallest spread relative to its own clustering radius.
 
-Finally, every candidate is fitted at once with batched Levenberg–Marquardt. The model is two-body motion with
+Finally, every candidate is fitted at once with batched Levenberg–Marquardt
+([Levenberg 1944; Marquardt 1963](../references.md#numerical-methods)), as in Cornwall et al. (2026). The model is two-body motion with
 light time, the observer is each detection's own, and residuals are in the tangent plane. The output is
 sorted by \(\chi^2/\mathrm{dof}\). See [ranking](../guide/ranking.md).
 
