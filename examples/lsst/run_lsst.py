@@ -1,7 +1,7 @@
 """Run the new linker on an LSST-cadence simulation; CPU: hypotheses spread over worker processes."""
 import sys, time, pickle, numpy as np, pandas as pd
 from multiprocessing import Pool
-import heliolinc_gpu as hg
+import heliolinc3d_gpu as hg
 path, out = sys.argv[1], sys.argv[2]; nw = int(sys.argv[3]) if len(sys.argv) > 3 else 4
 kw = dict(cr=float(sys.argv[4]) if len(sys.argv) > 4 else 0.002)
 for a in sys.argv[5:]:

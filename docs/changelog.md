@@ -29,4 +29,4 @@ First release of the standalone (r, ṙ) linker.
 - Batched Levenberg–Marquardt χ² fit and ranking.
 - Per-detection observer positions, station ids, and optional cross-station tracklets.
 - NumPy/SciPy and CuPy/cupyx backends.
-- `heliolinc-gpu` command line (`simulate`, `link`, `evaluate`), synthetic surveys, and documentation.
+- `heliolinc3d-gpu` command line (`simulate`, `link`, `evaluate`), synthetic surveys, and documentation.

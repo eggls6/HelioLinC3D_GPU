@@ -29,7 +29,7 @@ L = hg.HelioLinC(df, cross_station=True, max_baseline=0.011,       # Earth–L2 
 ```
 
 ```bash
-heliolinc-gpu link det.csv --cross-station --max-baseline 0.011 --rho-floor 0.5
+heliolinc3d-gpu link det.csv --cross-station --max-baseline 0.011 --rho-floor 0.5
 ```
 
 Each detection of a cross-station pair is projected from its own observer, so parallax goes into the arrow

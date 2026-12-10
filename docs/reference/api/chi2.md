@@ -1,3 +1,3 @@
 # χ² refinement
 
-::: heliolinc_gpu.chi2
+::: heliolinc3d_gpu.chi2

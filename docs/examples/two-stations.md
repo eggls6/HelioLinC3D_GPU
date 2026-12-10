@@ -4,13 +4,13 @@ The same synthetic field, observed by Earth and by a second station 0.01 au fart
 Sun–Earth L2. Each station takes two visits per night.
 
 ```bash
-heliolinc-gpu simulate two.csv --stations 2 --seed 2
-heliolinc-gpu link two.csv -o two_links.csv --workers 4
-heliolinc-gpu evaluate two.csv two_links.csv
+heliolinc3d-gpu simulate two.csv --stations 2 --seed 2
+heliolinc3d-gpu link two.csv -o two_links.csv --workers 4
+heliolinc3d-gpu evaluate two.csv two_links.csv
 ```
 
 ```python
-import heliolinc_gpu as hg
+import heliolinc3d_gpu as hg
 df = hg.make_synthetic(stations=2, seed=2)
 res = hg.HelioLinC(df).run(hg.hypothesis_grid())
 print(hg.evaluate(df, res))

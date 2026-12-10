@@ -1,9 +1,9 @@
-site_name: heliolinc_gpu
+site_name: HelioLinC3D_GPU
 site_description: GPU-ready HelioLinC linking of asteroid detections with heliocentric (r, ṙ) hypotheses
 site_author: Siegfried Eggl
-site_url: https://eggls6.github.io/heliolinc-gpu/
-repo_url: https://github.com/eggls6/heliolinc-gpu
-repo_name: eggls6/heliolinc-gpu
+site_url: https://eggls6.github.io/HelioLinC3D_GPU/
+repo_url: https://github.com/eggls6/HelioLinC3D_GPU
+repo_name: eggls6/HelioLinC3D_GPU
 edit_uri: edit/main/docs/
 
 theme:

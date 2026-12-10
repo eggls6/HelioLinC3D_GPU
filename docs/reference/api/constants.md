@@ -1,6 +1,6 @@
 # Constants
 
-`heliolinc_gpu.constants`
+`heliolinc3d_gpu.constants`
 
 | Name | Value | Meaning |
 | --- | --- | --- |

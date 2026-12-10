@@ -1,10 +1,10 @@
 # Synthetic opposition field
 
-`heliolinc_gpu.make_synthetic` simulates a small survey with known truth. Use it to try options, check an
+`heliolinc3d_gpu.make_synthetic` simulates a small survey with known truth. Use it to try options, check an
 installation, or test changes.
 
 ```python
-import heliolinc_gpu as hg
+import heliolinc3d_gpu as hg
 
 df = hg.make_synthetic(
     n_mba=200, n_neo=20,                 # objects inside the field at tref

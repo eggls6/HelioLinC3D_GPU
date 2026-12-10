@@ -4,11 +4,11 @@ hide:
 ---
 
 <div class="hl-hero" markdown>
-<img src="assets/logo.svg" alt="heliolinc_gpu logo">
+<img src="assets/logo.svg" alt="HelioLinC3D_GPU logo">
 <div markdown>
 <h1>Link asteroid detections from large surveys, on CPU or GPU</h1>
 
-**heliolinc_gpu** is a rewrite of the HelioLinC3D linking core. It tests heliocentric
+**HelioLinC3D_GPU** is a rewrite of the HelioLinC3D linking core. It tests heliocentric
 \((r, \dot r)\) hypotheses and runs on NumPy, or on CuPy when a CUDA GPU is present. Light time,
 self-consistent radial motion and χ² ranking are built in, and it handles any number of
 observing stations.
@@ -16,10 +16,10 @@ observing stations.
 </div>
 
 ```bash
-pip install "heliolinc-gpu[gpu] @ git+https://github.com/eggls6/heliolinc-gpu"
-heliolinc-gpu simulate demo.csv
-heliolinc-gpu link demo.csv -o linkages.csv
-heliolinc-gpu evaluate demo.csv linkages.csv
+pip install "heliolinc3d-gpu[gpu] @ git+https://github.com/eggls6/HelioLinC3D_GPU"
+heliolinc3d-gpu simulate demo.csv
+heliolinc3d-gpu link demo.csv -o linkages.csv
+heliolinc3d-gpu evaluate demo.csv linkages.csv
 ```
 
 [Install](getting-started/installation.md){ .md-button .md-button--primary }

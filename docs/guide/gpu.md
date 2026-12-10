@@ -4,7 +4,7 @@ All work inside the hypothesis loop is written against an array module `xp`. On 
 `cupyx.scipy.sparse.csgraph` for connected components. Otherwise it is NumPy and SciPy.
 
 ```python
-import heliolinc_gpu as hg
+import heliolinc3d_gpu as hg
 B = hg.Backend()                  # GPU if available
 B = hg.Backend(use_gpu=True)      # require a GPU (raises if none)
 B = hg.Backend(use_gpu=False)     # force CPU
@@ -12,7 +12,7 @@ L = hg.HelioLinC(df, backend=B)
 ```
 
 ```bash
-heliolinc-gpu link det.csv --device gpu      # or auto (default) / cpu
+heliolinc3d-gpu link det.csv --device gpu      # or auto (default) / cpu
 ```
 
 !!! warning "Status"

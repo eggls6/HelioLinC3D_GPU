@@ -1,14 +1,14 @@
 # Command line
 
-Installing the package provides the `heliolinc-gpu` command with three subcommands. The help text below is from version 0.2.0.
+Installing the package provides the `heliolinc3d-gpu` command with three subcommands. The help text below is from version 0.2.0.
 
-## heliolinc-gpu simulate
+## heliolinc3d-gpu simulate
 
 ```text
-usage: heliolinc-gpu simulate [-h] [--n-mba N_MBA] [--n-neo N_NEO] [--stations {1,2}]
-                              [--false-per-visit FALSE_PER_VISIT] [--field-deg FIELD_DEG]
-                              [--seed SEED]
-                              output
+usage: heliolinc3d-gpu simulate [-h] [--n-mba N_MBA] [--n-neo N_NEO] [--stations {1,2}]
+                                [--false-per-visit FALSE_PER_VISIT] [--field-deg FIELD_DEG]
+                                [--seed SEED]
+                                output
 
 positional arguments:
   output                CSV file to write
@@ -25,19 +25,20 @@ options:
   --seed SEED           random seed (default: 1)
 ```
 
-## heliolinc-gpu link
+## heliolinc3d-gpu link
 
 ```text
-usage: heliolinc-gpu link [-h] [-o OUTPUT] [--r-min R_MIN] [--r-max R_MAX] [--n-r N_R]
-                          [--rdot-max RDOT_MAX] [--n-rdot N_RDOT] [--roots {1,-1} [{1,-1} ...]]
-                          [--tref TREF] [--no-light-time] [--sc-iter SC_ITER] [--dtmin DTMIN]
-                          [--dtmax DTMAX] [--ratemax-deg RATEMAX_DEG] [--ratemin-deg RATEMIN_DEG]
-                          [--cross-station] [--max-baseline MAX_BASELINE] [--rho-floor RHO_FLOOR]
-                          [--cr CR] [--fixed-radius] [--tscale TSCALE] [--min-samples MIN_SAMPLES]
-                          [--min-nights MIN_NIGHTS] [--trim TRIM] [--var-limit VAR_LIMIT]
-                          [--chi2-iters CHI2_ITERS] [--chi2-max CHI2_MAX]
-                          [--device {auto,gpu,cpu}] [--workers WORKERS] [-v]
-                          detections
+usage: heliolinc3d-gpu link [-h] [-o OUTPUT] [--r-min R_MIN] [--r-max R_MAX] [--n-r N_R]
+                            [--rdot-max RDOT_MAX] [--n-rdot N_RDOT] [--roots {1,-1} [{1,-1} ...]]
+                            [--tref TREF] [--no-light-time] [--sc-iter SC_ITER] [--dtmin DTMIN]
+                            [--dtmax DTMAX] [--ratemax-deg RATEMAX_DEG]
+                            [--ratemin-deg RATEMIN_DEG] [--cross-station]
+                            [--max-baseline MAX_BASELINE] [--rho-floor RHO_FLOOR] [--cr CR]
+                            [--fixed-radius] [--tscale TSCALE] [--min-samples MIN_SAMPLES]
+                            [--min-nights MIN_NIGHTS] [--trim TRIM] [--var-limit VAR_LIMIT]
+                            [--chi2-iters CHI2_ITERS] [--chi2-max CHI2_MAX]
+                            [--device {auto,gpu,cpu}] [--workers WORKERS] [-v]
+                            detections
 
 positional arguments:
   detections            .csv/.csv.gz/.parquet with obsId,time,RA,DEC,night,x_obs,y_obs,z_obs
@@ -95,14 +96,14 @@ execution:
   -v, --verbose         progress output
 ```
 
-## heliolinc-gpu evaluate
+## heliolinc3d-gpu evaluate
 
 ```text
-usage: heliolinc-gpu evaluate [-h] [--min-nights MIN_NIGHTS] detections result
+usage: heliolinc3d-gpu evaluate [-h] [--min-nights MIN_NIGHTS] detections result
 
 positional arguments:
   detections            detections with truth column obj
-  result                output of heliolinc-gpu link
+  result                output of heliolinc3d-gpu link
 
 options:
   -h, --help            show this help message and exit
@@ -114,12 +115,12 @@ options:
 
 ```bash
 # main belt only, fast
-heliolinc-gpu link det.parquet -o mba.parquet --r-min 1.8 --r-max 4 --n-r 12 --rdot-max 0.006 --n-rdot 5
+heliolinc3d-gpu link det.parquet -o mba.parquet --r-min 1.8 --r-max 4 --n-r 12 --rdot-max 0.006 --n-rdot 5
 
 # NEO-focused, faster tracklets allowed, strict output
-heliolinc-gpu link det.parquet -o neo.parquet --r-min 0.8 --r-max 2 --n-r 16 --rdot-max 0.02 --n-rdot 11 \
+heliolinc3d-gpu link det.parquet -o neo.parquet --r-min 0.8 --r-max 2 --n-r 16 --rdot-max 0.02 --n-rdot 11 \
     --ratemax-deg 10 --chi2-max 10
 
 # Earth + L2, pairs across stations
-heliolinc-gpu link det.parquet --cross-station --max-baseline 0.011 --rho-floor 0.5
+heliolinc3d-gpu link det.parquet --cross-station --max-baseline 0.011 --rho-floor 0.5
 ```

@@ -1,3 +1,3 @@
 # Statistics
 
-::: heliolinc_gpu.stats
+::: heliolinc3d_gpu.stats

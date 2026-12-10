@@ -13,7 +13,7 @@ At \(\rho = 1\) au the light time is 8.3 minutes. A main-belt object moves about
 is about 10″ at 1 au. That is far above LSST's astrometric errors. The original code ignores light time, so
 arrows from nights at different ranges become slightly inconsistent.
 
-heliolinc_gpu iterates:
+HelioLinC3D_GPU iterates:
 
 1. \(r \leftarrow r(t')\) from the radial model, with \(t' = t\) at first,
 2. \(\rho \leftarrow\) sphere intercept for \(r\),
@@ -26,7 +26,7 @@ arrows are propagated from \(t'_i\) to \(t_\mathrm{ref}\). The χ² fit models l
 
 A hypothesis fixes \(r_0\) and \(\dot r_0\) at \(t_\mathrm{ref}\), but detections are spread over the window.
 HelioLinC3D uses \(r(t) = r_0 + \dot r_0 \Delta t + \tfrac12 \ddot r \Delta t^2\), where \(\ddot r\) is
-either a grid dimension or taken from a circular orbit. heliolinc_gpu instead integrates
+either a grid dimension or taken from a circular orbit. HelioLinC3D_GPU instead integrates
 
 \[
 \ddot r = -\frac{GM}{r^2} + \frac{h^2}{r^3}

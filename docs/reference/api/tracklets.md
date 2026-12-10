@@ -1,3 +1,3 @@
 # Tracklets
 
-::: heliolinc_gpu.tracklets
+::: heliolinc3d_gpu.tracklets

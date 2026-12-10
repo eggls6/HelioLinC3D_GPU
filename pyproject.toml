@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "heliolinc-gpu"
+name = "heliolinc3d-gpu"
 version = "0.2.0"
 description = "GPU-ready HelioLinC linking of asteroid detections with heliocentric (r, rdot) hypotheses"
 readme = "README.md"
@@ -17,10 +17,10 @@ test = ["pytest>=7", "scikit-learn", "spiceypy"]
 docs = ["mkdocs-material>=9.5", "mkdocstrings[python]>=0.26", "ruff"]
 
 [project.scripts]
-heliolinc-gpu = "heliolinc_gpu.cli:main"
+heliolinc3d-gpu = "heliolinc3d_gpu.cli:main"
 
 [tool.setuptools]
-packages = ["heliolinc_gpu"]
+packages = ["heliolinc3d_gpu"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

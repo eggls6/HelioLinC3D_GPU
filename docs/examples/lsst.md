@@ -1,7 +1,7 @@
 # LSST cadence
 
 The validation runs used a 14-day window of the Rubin `baseline_v2.0_1yr` cadence. Scripts are in
-[`examples/lsst/`](https://github.com/eggls6/heliolinc-gpu/tree/main/examples/lsst).
+[`examples/lsst/`](https://github.com/eggls6/HelioLinC3D_GPU/tree/main/examples/lsst).
 
 ## Data
 
@@ -31,13 +31,13 @@ python eval_new.py low.csv low.pkl                          # needs the obj trut
 | Run | MBA | NEO | NEO, ρ < 0.5 au | Clusters | Impure |
 | --- | --- | --- | --- | --- | --- |
 | Original code | 2529/2610 | 162/238 | 16/52 | 10,565 | 6,782 |
-| heliolinc_gpu, no cut | 2529/2610 | 207/238 | 30/52 | 16,873 | 13,023 |
-| heliolinc_gpu, χ²<sub>red</sub> < 100 | 2524/2610 | 205/238 | 28/52 | 3,900 | 217 |
-| heliolinc_gpu, χ²<sub>red</sub> < 10 | 2506/2610 | 202/238 | 25/52 | 3,620 | 24 |
-| heliolinc_gpu, χ²<sub>red</sub> < 3 | 2493/2610 | 202/238 | 25/52 | 3,576 | 4 |
+| HelioLinC3D_GPU, no cut | 2529/2610 | 207/238 | 30/52 | 16,873 | 13,023 |
+| HelioLinC3D_GPU, χ²<sub>red</sub> < 100 | 2524/2610 | 205/238 | 28/52 | 3,900 | 217 |
+| HelioLinC3D_GPU, χ²<sub>red</sub> < 10 | 2506/2610 | 202/238 | 25/52 | 3,620 | 24 |
+| HelioLinC3D_GPU, χ²<sub>red</sub> < 3 | 2493/2610 | 202/238 | 25/52 | 3,576 | 4 |
 
-With χ²<sub>red</sub> < 10, heliolinc_gpu finds 25% more NEOs and 56% more close NEOs. It produces 280 times
+With χ²<sub>red</sub> < 10, HelioLinC3D_GPU finds 25% more NEOs and 56% more close NEOs. It produces 280 times
 fewer impure clusters and loses 1% of main-belt objects. The run took 4.2 minutes on 3 CPU processes (version 0.2.0).
 
 !!! note
-    The opposition box has not been rerun with heliolinc_gpu yet.
+    The opposition box has not been rerun with HelioLinC3D_GPU yet.

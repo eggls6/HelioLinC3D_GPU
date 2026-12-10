@@ -5,3 +5,4 @@ site/
 *.pkl
 *.parquet
 demo*.csv
+.ipynb_checkpoints/

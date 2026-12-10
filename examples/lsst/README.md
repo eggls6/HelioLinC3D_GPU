@@ -1,6 +1,6 @@
 # LSST-cadence validation scripts
 
-Research scripts behind the [LSST cadence](https://eggls6.github.io/heliolinc-gpu/examples/lsst/) page.
+Research scripts behind the [LSST cadence](https://eggls6.github.io/HelioLinC3D_GPU/examples/lsst/) page.
 
 | Script | Purpose |
 | --- | --- |
@@ -10,4 +10,4 @@ Research scripts behind the [LSST cadence](https://eggls6.github.io/heliolinc-gp
 | `rerefine.py` | Warm-start more χ² iterations on a stored result. |
 | `common.py` | Shared helpers (frames, Kepler propagation, reference tracklets). |
 
-For general use, prefer the `heliolinc-gpu` command line.
+For general use, prefer the `heliolinc3d-gpu` command line.

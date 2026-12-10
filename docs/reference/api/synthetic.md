@@ -1,3 +1,3 @@
 # Synthetic data
 
-::: heliolinc_gpu.synthetic
+::: heliolinc3d_gpu.synthetic

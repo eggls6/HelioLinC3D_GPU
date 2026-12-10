@@ -1,3 +1,3 @@
 # Geometry
 
-::: heliolinc_gpu.geometry
+::: heliolinc3d_gpu.geometry

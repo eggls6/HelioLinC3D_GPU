@@ -1,4 +1,4 @@
-"""heliolinc_gpu: GPU-ready HelioLinC linking of asteroid detections with heliocentric (r, rdot) hypotheses."""
+"""heliolinc3d_gpu: GPU-ready HelioLinC linking of asteroid detections with heliocentric (r, rdot) hypotheses."""
 from .backend import Backend
 from .linker import HelioLinC, hypothesis_grid
 from .synthetic import make_synthetic, evaluate

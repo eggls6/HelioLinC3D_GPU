@@ -6,7 +6,7 @@ detections from the same night (a *tracklet*) gives a full heliocentric state, c
 arrows to \(t_\mathrm{ref}\). Arrows of the same object land in the same place in phase space, and a
 clustering step finds them. Repeat this over a grid of hypotheses and keep the best clusters.
 
-heliolinc_gpu keeps this design. It changes where the work happens and adds the physics that matters for NEOs
+HelioLinC3D_GPU keeps this design. It changes where the work happens and adds the physics that matters for NEOs
 and for precise data.
 
 ## 1. Tracklets, once

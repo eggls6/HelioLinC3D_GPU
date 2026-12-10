@@ -1,6 +1,6 @@
 # Output
 
-`HelioLinC.run` and `finalize` return a pandas DataFrame, and `heliolinc-gpu link` writes it to disk. There is
+`HelioLinC.run` and `finalize` return a pandas DataFrame, and `heliolinc3d-gpu link` writes it to disk. There is
 one row per candidate linkage, sorted by `chi2_red` (best first).
 
 | Column | Unit | Meaning |
@@ -25,7 +25,7 @@ frame those tools expect.
 | `.parquet` | list of strings |
 | `.pkl` | NumPy array (fastest, keeps types) |
 
-`heliolinc_gpu.cli.read_result(path)` reads any of these back with `obsIds` as arrays.
+`heliolinc3d_gpu.cli.read_result(path)` reads any of these back with `obsIds` as arrays.
 
 ## Statistics
 

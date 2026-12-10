@@ -1,3 +1,3 @@
 # Propagation
 
-::: heliolinc_gpu.propagate
+::: heliolinc3d_gpu.propagate

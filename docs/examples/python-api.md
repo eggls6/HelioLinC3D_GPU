@@ -4,7 +4,7 @@
 
 ```python
 import pandas as pd
-import heliolinc_gpu as hg
+import heliolinc3d_gpu as hg
 
 df = pd.read_parquet('detections.parquet')       # see "Input data"
 L = hg.HelioLinC(df, cr=0.002, min_nights=3,     # tracklets are built here
@@ -28,7 +28,7 @@ These steps can be split across processes, machines or GPUs, because candidates 
 ```python
 from multiprocessing import get_context
 import pandas as pd
-import heliolinc_gpu as hg
+import heliolinc3d_gpu as hg
 
 _L = None
 def _init(path):

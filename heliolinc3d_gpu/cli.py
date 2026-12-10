@@ -1,4 +1,4 @@
-"""Command line interface: `heliolinc-gpu simulate | link | evaluate`."""
+"""Command line interface: `heliolinc3d-gpu simulate | link | evaluate`."""
 import argparse
 import sys
 import time
@@ -123,7 +123,7 @@ class _Fmt(argparse.ArgumentDefaultsHelpFormatter):
 
 
 def build_parser():
-    p = argparse.ArgumentParser(prog='heliolinc-gpu', description='HelioLinC (r, rdot) linking on CPU or GPU.')
+    p = argparse.ArgumentParser(prog='heliolinc3d-gpu', description='HelioLinC (r, rdot) linking on CPU or GPU.')
     p.add_argument('--version', action='version', version=f'%(prog)s {__version__}')
     sub = p.add_subparsers(dest='cmd', required=True)
 
@@ -179,7 +179,7 @@ def build_parser():
     e = sub.add_parser('evaluate', help='score a result against the truth column obj',
                        formatter_class=_Fmt)
     e.add_argument('detections', help='detections with truth column obj')
-    e.add_argument('result', help='output of heliolinc-gpu link')
+    e.add_argument('result', help='output of heliolinc3d-gpu link')
     e.add_argument('--min-nights', type=int, default=3, help='nights needed to count an object as findable')
     e.set_defaults(func=cmd_evaluate)
     return p

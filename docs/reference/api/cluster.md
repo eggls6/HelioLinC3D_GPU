@@ -1,3 +1,3 @@
 # Clustering
 
-::: heliolinc_gpu.cluster
+::: heliolinc3d_gpu.cluster

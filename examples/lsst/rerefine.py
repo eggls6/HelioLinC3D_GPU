@@ -1,6 +1,6 @@
 """Warm-start chi2 refinement of a stored result (adds iterations); writes <pkl>.r30.pkl"""
 import sys, numpy as np, pandas as pd, time
-from heliolinc_gpu import chi2 as cm, geometry as ge
+from heliolinc3d_gpu import chi2 as cm, geometry as ge
 path, rp = sys.argv[1], sys.argv[2]
 df = pd.read_csv(path, low_memory=False); R = pd.read_pickle(rp)
 oid2i = pd.Series(np.arange(len(df)), index=df.obsId.values)

@@ -1,3 +1,3 @@
 # Backend
 
-::: heliolinc_gpu.backend
+::: heliolinc3d_gpu.backend

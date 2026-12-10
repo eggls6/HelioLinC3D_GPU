@@ -5,7 +5,7 @@ This page links a small synthetic survey from the command line. It takes a few s
 ## 1. Simulate a survey
 
 ```bash
-heliolinc-gpu simulate demo.csv
+heliolinc3d-gpu simulate demo.csv
 ```
 
 This writes 4,921 detections of an 8°×8° opposition field. It has 200 main-belt objects, 20 NEOs and 200 false
@@ -15,7 +15,7 @@ holds the truth (`M…`, `N…`, `FD`), which only `evaluate` uses.
 ## 2. Link
 
 ```bash
-heliolinc-gpu link demo.csv -o linkages.csv --workers 3
+heliolinc3d-gpu link demo.csv -o linkages.csv --workers 3
 ```
 
 ```text
@@ -40,7 +40,7 @@ See [output](../guide/output.md) for every column.
 ## 4. Score it against the truth
 
 ```bash
-heliolinc-gpu evaluate demo.csv linkages.csv
+heliolinc3d-gpu evaluate demo.csv linkages.csv
 ```
 
 ```text
@@ -57,7 +57,7 @@ Every object is found. The 55 mixed clusters all have χ²<sub>red</sub> > 100. 
 ## The same in Python
 
 ```python
-import heliolinc_gpu as hg
+import heliolinc3d_gpu as hg
 
 df = hg.make_synthetic(seed=1)                       # or your own DataFrame
 linker = hg.HelioLinC(df, cr=0.002)                  # builds tracklets once

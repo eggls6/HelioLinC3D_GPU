@@ -1,6 +1,6 @@
 # Input data
 
-`HelioLinC` and `heliolinc-gpu link` take one table with one row per detection.
+`HelioLinC` and `heliolinc3d-gpu link` take one table with one row per detection.
 
 | Column | Unit | Required | Meaning |
 | --- | --- | --- | --- |

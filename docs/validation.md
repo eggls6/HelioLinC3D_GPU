@@ -30,7 +30,7 @@ See [LSST cadence](examples/lsst.md) for the set-up.
 | | MBA | NEO | NEO ρ < 0.5 au | Impure clusters |
 | --- | --- | --- | --- | --- |
 | Original HelioLinC3D scheme | 2529/2610 | 162/238 | 16/52 | 6,782 |
-| heliolinc_gpu, χ²<sub>red</sub> < 10 | 2506/2610 | 202/238 | 25/52 | 24 |
+| HelioLinC3D_GPU, χ²<sub>red</sub> < 10 | 2506/2610 | 202/238 | 25/52 | 24 |
 
 ## Known limitations
 

@@ -39,7 +39,7 @@ On a GPU, the χ² fit is the stage that gains most, because it is a few large a
 The χ² fit then runs once, in the main process.
 
 ```bash
-heliolinc-gpu link det.parquet -o links.parquet --workers 16 --chi2-max 100
+heliolinc3d-gpu link det.parquet -o links.parquet --workers 16 --chi2-max 100
 ```
 
 ## Knobs that trade completeness for time

@@ -1,3 +1,3 @@
 # HelioLinC
 
-::: heliolinc_gpu.linker
+::: heliolinc3d_gpu.linker

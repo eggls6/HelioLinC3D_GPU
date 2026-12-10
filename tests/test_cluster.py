@@ -2,8 +2,8 @@
 import numpy as np
 import pytest
 
-from heliolinc_gpu.backend import Backend
-from heliolinc_gpu.cluster import dbscan
+from heliolinc3d_gpu.backend import Backend
+from heliolinc3d_gpu.cluster import dbscan
 
 
 @pytest.mark.parametrize('eps', [0.002, 0.01])

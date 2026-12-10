@@ -2,9 +2,9 @@
 import numpy as np
 import pytest
 
-from heliolinc_gpu import geometry as ge
-from heliolinc_gpu.constants import GM
-from heliolinc_gpu.propagate import propagate
+from heliolinc3d_gpu import geometry as ge
+from heliolinc3d_gpu.constants import GM
+from heliolinc3d_gpu.propagate import propagate
 
 
 def _states(n=2000, seed=0):

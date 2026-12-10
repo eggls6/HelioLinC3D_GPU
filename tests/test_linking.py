@@ -2,8 +2,8 @@
 import numpy as np
 import pandas as pd
 
-import heliolinc_gpu as hg
-from heliolinc_gpu.cli import main
+import heliolinc3d_gpu as hg
+from heliolinc3d_gpu.cli import main
 
 
 def _found(df, res, cut=10):
