@@ -15,13 +15,13 @@ theme:
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: indigo
-      accent: deep orange
+      primary: custom
+      accent: custom
       toggle: { icon: material/weather-night, name: Switch to dark mode }
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: indigo
-      accent: amber
+      primary: custom
+      accent: custom
       toggle: { icon: material/weather-sunny, name: Switch to light mode }
   features:
     - navigation.tabs
@@ -35,6 +35,9 @@ theme:
     - content.code.copy
     - content.code.annotate
     - content.tabs.link
+
+hooks:
+  - hooks/version.py
 
 extra_css:
   - stylesheets/extra.css

@@ -1,11 +1,56 @@
-:root { --hl-sun: #ffb52e; --hl-arc: #5ce1e6; }
+/* University of Illinois Urbana-Champaign web colours (brand.illinois.edu/web/web-color) */
+:root {
+  --il-blue: #13294b; --il-orange: #ff5f05; --il-industrial: #1d58a7; --il-altgeld: #c84113;
+  --il-storm-10: #252525; --il-storm-95: #f4f4f4; --il-arches: #c4e9f5;
+}
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: var(--il-blue);
+  --md-primary-fg-color--light: var(--il-industrial);
+  --md-primary-fg-color--dark: #0b1a30;
+  --md-primary-bg-color: #ffffff;
+  --md-accent-fg-color: var(--il-altgeld);
+  --md-accent-fg-color--transparent: rgba(200, 65, 19, .1);
+  --md-typeset-a-color: var(--il-industrial);
+  --md-default-fg-color: var(--il-storm-10);
+  --md-code-bg-color: var(--il-storm-95);
+}
+[data-md-color-scheme="slate"] {
+  --md-hue: 216;
+  --md-primary-fg-color: var(--il-blue);
+  --md-primary-fg-color--light: var(--il-industrial);
+  --md-primary-fg-color--dark: #0b1a30;
+  --md-primary-bg-color: #ffffff;
+  --md-accent-fg-color: var(--il-orange);
+  --md-accent-fg-color--transparent: rgba(255, 95, 5, .1);
+  --md-typeset-a-color: var(--il-arches);
+}
+/* orange rule under the header and tabs, blue footer */
+.md-header { box-shadow: none; }
+.md-tabs { border-bottom: 4px solid var(--il-orange); }
+@media screen and (max-width: 76.1875em) { .md-header { border-bottom: 4px solid var(--il-orange); } }
+.md-footer, .md-footer-meta { background-color: var(--il-blue); }
+.md-footer-meta { border-top: 4px solid var(--il-orange); }
+.md-copyright a { color: #ffffff; text-decoration: underline; }
+.md-copyright a:hover { color: var(--il-orange); }
+/* headings in Illini blue (light scheme) */
+[data-md-color-scheme="default"] .md-typeset h1,
+[data-md-color-scheme="default"] .md-typeset h2,
+[data-md-color-scheme="default"] .md-typeset h3 { color: var(--il-blue); }
+/* buttons */
+.md-typeset .md-button { border-radius: .3rem; }
+.md-typeset .md-button--primary { background-color: var(--il-orange); border-color: var(--il-orange); color: var(--il-blue); }
+.md-typeset .md-button--primary:hover { background-color: var(--il-blue); border-color: var(--il-blue); color: #ffffff; }
+[data-md-color-scheme="slate"] .md-typeset .md-button:not(.md-button--primary) { color: #ffffff; border-color: #ffffff; }
+.md-typeset .grid.cards > ul > li { border-radius: .6rem; border-top: 3px solid var(--il-orange); }
+
+/* home page hero */
 .hl-hero { display: flex; gap: 2rem; align-items: center; margin: 1rem 0 2rem; }
-.hl-hero img { width: 150px; height: 150px; flex: none; filter: drop-shadow(0 6px 18px rgba(27,31,59,.35)); }
-.hl-hero h1 { margin: 0 0 .4rem; font-weight: 700; }
+.hl-hero > p { flex: none; margin: 0; }
+.md-typeset .hl-hero img { width: 150px; max-width: none; height: auto; flex: none;
+  filter: drop-shadow(0 6px 18px rgba(19, 41, 75, .35)); }
+.hl-hero > div h1 { margin: 0 0 .4rem; font-size: 1.9rem; line-height: 1.2; font-weight: 700; }
 .hl-hero p { margin: .2rem 0; font-size: .95rem; }
 @media screen and (max-width: 640px) { .hl-hero { flex-direction: column; text-align: center; } }
-.md-typeset .grid.cards > ul > li { border-radius: .6rem; }
 .md-typeset table:not([class]) th { white-space: nowrap; }
-.hl-hero > div h1 { font-size: 1.9rem; line-height: 1.2; color: var(--md-default-fg-color); }
-.hl-hero > p { flex: none; margin: 0; }
-.md-typeset .hl-hero img { width: 150px; max-width: none; height: auto; }
+/* keep the dark logo badge visible on the Illini blue header */
+.md-header__button.md-logo img { border-radius: 22%; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .55); }

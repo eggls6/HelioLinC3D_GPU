@@ -8,10 +8,12 @@ hide:
 <div markdown>
 <h1>Link asteroid detections from large surveys, on CPU or GPU</h1>
 
-**HelioLinC3D_GPU** is a rewrite of the HelioLinC3D linking core. It tests heliocentric
-\((r, \dot r)\) hypotheses and runs on NumPy, or on CuPy when a CUDA GPU is present. Light time,
-self-consistent radial motion and χ² ranking are built in, and it handles any number of
-observing stations.
+A survey telescope sees each asteroid only as a moving dot, a few times per night, and never knows which
+dot is which. **HelioLinC3D_GPU** solves this *linking* problem: it finds the detections from different nights
+that belong to the same object, so that each group can be turned into an orbit and a discovery. It does this by
+trying many guesses of how far the object is from the Sun, and keeping the groups of detections that line up on a
+single orbit. It is built for data sets the size of the Vera C. Rubin Observatory's LSST, and it runs on CPUs or
+GPUs.
 </div>
 </div>
 
@@ -49,13 +51,6 @@ flowchart LR
     Pairs are built once per window. Each hypothesis then keeps only the pairs that could be bound to the Sun
     at its distance, using a conservative rate bound.
 
--   :material-sun-clock: **Light time and self-consistent \(r(t)\)**
-
-    ---
-
-    Every detection is placed at its emission time. The hypothesised distance follows the radial Kepler
-    equation, using each arrow's own angular momentum.
-
 -   :material-chart-bell-curve: **χ² ranking**
 
     ---
@@ -63,7 +58,7 @@ flowchart LR
     Every candidate gets a two-body least-squares fit against its own detections. On LSST-like data,
     χ²<sub>red</sub> < 10 removes over 99% of false links.
 
--   :material-satellite-variant: **Many stations**
+-   :material-satellite-variant: **Multiple observer support**
 
     ---
 
@@ -76,13 +71,6 @@ flowchart LR
 
     All per-hypothesis work is array code written against `xp`, which is either NumPy or CuPy.
     Clustering uses sort, `searchsorted` and sparse connected components, with no tree search.
-
--   :material-check-decagram: **Tested**
-
-    ---
-
-    Propagation agrees with SPICE to 4e-13 au, and clustering reproduces scikit-learn's DBSCAN exactly.
-    End-to-end tests run on synthetic one- and two-station surveys.
 
 </div>
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.5 (2026-12)
+
+- Docs: University of Illinois Urbana-Champaign colours (Illini Blue and Orange) in light and dark mode.
+- Docs: the package version and a "How to cite" link appear in the footer, read from `pyproject.toml` at build time.
+- Docs: the home page explains the linking problem in plain terms. The feature cards are reduced to four, and
+  "Many stations" is now "Multiple observer support".
+
 ## 0.2.4 (2026-12)
 
 - **Rolling linking windows** for long data sets: `heliolinc3d-gpu link --window-nights 14 --step-nights 1`, or
