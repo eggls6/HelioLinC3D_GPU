@@ -1,6 +1,6 @@
 # Command line
 
-Installing the package provides the `heliolinc3d-gpu` command with seven subcommands. The help text below is from version 0.2.7.
+Installing the package provides the `heliolinc3d-gpu` command with seven subcommands. The help text below is from version 0.2.8.
 
 ## heliolinc3d-gpu simulate
 
@@ -55,7 +55,8 @@ options:
   --drop-dipoles        drop dipole sources
   --keep-flagged        keep sources with centroid/pixel flags set
   --sigma-floor SIGMA_FLOOR
-                        systematic error added in quadrature [arcsec] (default: 0.1)
+                        systematic error added in quadrature [arcsec]; 0.05 gives chi2_red ~ 1 on
+                        Rubin PPDB data (default: 0.05)
   --sigma-default SIGMA_DEFAULT
                         sigma where raErr/decErr are missing [arcsec] (default: 0.1)
   --site LON LAT HEIGHT
@@ -83,11 +84,14 @@ usage: heliolinc3d-gpu link [-h] [-o OUTPUT] [--r-min R_MIN] [--r-max R_MAX] [--
                             [--rdot-max RDOT_MAX] [--n-rdot N_RDOT] [--roots {1,-1} [{1,-1} ...]]
                             [--tref TREF] [--no-light-time] [--sc-iter SC_ITER] [--dtmin DTMIN]
                             [--dtmax DTMAX] [--ratemax-deg RATEMAX_DEG]
-                            [--ratemin-deg RATEMIN_DEG] [--cross-station]
-                            [--max-baseline MAX_BASELINE] [--rho-floor RHO_FLOOR] [--cr CR]
-                            [--fixed-radius] [--tscale TSCALE] [--min-samples MIN_SAMPLES]
-                            [--min-nights MIN_NIGHTS] [--trim TRIM] [--var-limit VAR_LIMIT]
+                            [--ratemin-deg RATEMIN_DEG] [--thin-gap THIN_GAP]
+                            [--thin-repeats THIN_REPEATS] [--reattach-arcsec REATTACH_ARCSEC]
+                            [--cross-station] [--max-baseline MAX_BASELINE]
+                            [--rho-floor RHO_FLOOR] [--cr CR] [--fixed-radius] [--tscale TSCALE]
+                            [--min-samples MIN_SAMPLES] [--min-nights MIN_NIGHTS]
+                            [--split-levels SPLIT_LEVELS] [--trim TRIM] [--var-limit VAR_LIMIT]
                             [--chi2-iters CHI2_ITERS] [--chi2-max CHI2_MAX]
+                            [--chi2-max-3night CHI2_MAX_3NIGHT] [--keep-overlaps]
                             [--window-nights WINDOW_NIGHTS] [--step-nights STEP_NIGHTS]
                             [--merge {union,subset,exact,none}] [--merge-chi2 MERGE_CHI2]
                             [--device {auto,gpu,cpu}] [--workers WORKERS] [-v]
@@ -121,6 +125,13 @@ tracklets:
                         max rate [deg/day]; 3 if unset
   --ratemin-deg RATEMIN_DEG
                         min rate [deg/day]; 0.001 if unset
+  --thin-gap THIN_GAP   deep-drilling thinning: window [min] in which at most --thin-repeats
+                        exposures of one field are linked; 0 keeps all (default: 30.0)
+  --thin-repeats THIN_REPEATS
+                        exposures of one field linked per --thin-gap window (default: 3)
+  --reattach-arcsec REATTACH_ARCSEC
+                        add thinned detections back to linkages whose orbit passes within this
+                        [arcsec]; 0 disables (default: 1.0)
   --cross-station       also pair detections of different stations
   --max-baseline MAX_BASELINE
                         max station separation [au]
@@ -135,12 +146,21 @@ clustering and filtering:
                         DBSCAN min_samples (default: 3)
   --min-nights MIN_NIGHTS
                         minimum distinct nights per linkage (default: 3)
+  --split-levels SPLIT_LEVELS
+                        re-cluster clusters holding two detections of one exposure with half the
+                        radius, up to this many times (default: 3)
   --trim TRIM           tail fraction trimmed from the mean state (default: 0.25)
   --var-limit VAR_LIMIT
                         max cluster position spread [au^2]; no limit if unset
   --chi2-iters CHI2_ITERS
                         maximum Levenberg-Marquardt iterations (default: 100)
-  --chi2-max CHI2_MAX   keep linkages with chi2_red below this; keep all if unset
+  --chi2-max CHI2_MAX   keep linkages with chi2_red below this; a negative value keeps all
+                        (default: 10.0)
+  --chi2-max-3night CHI2_MAX_3NIGHT
+                        stricter chi2_red limit for linkages spanning exactly 3 nights; a negative
+                        value disables (default: 2.0)
+  --keep-overlaps       keep linkages that share detections (default: exclusive, best linkage
+                        first)
 
 rolling windows:
   --window-nights WINDOW_NIGHTS

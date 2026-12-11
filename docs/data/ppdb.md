@@ -35,7 +35,7 @@ With an `obj` column, `heliolinc3d-gpu evaluate` scores the linkages against the
 | `RA`, `DEC` | `ra`, `dec` | Unchanged (ICRF degrees); RA wrapped into [0, 360). |
 | `night` | `midpointMjdTai` | Rubin `dayObs` as an integer MJD, `floor(mjd − 0.5)`: the date in UTC−12h, which changes at Chilean midday. It equals the date in the `visit` id. |
 | `x_obs`, `y_obs`, `z_obs` | time and site | Heliocentric ecliptic J2000 position of the Simonyi Survey Telescope (−70.749417° E, −30.244639°, 2663 m) from astropy, including Earth rotation. Computed once per exposure. |
-| `sigma_arcsec` | `raErr`, `decErr` | \(\sqrt{(\sigma_\alpha^2+\sigma_\delta^2)/2}\) in arcsec, with `--sigma-floor` (0.1″) added in quadrature for systematics. `raErr` is already an on-sky error. Missing errors get `--sigma-default`. |
+| `sigma_arcsec` | `raErr`, `decErr` | \(\sqrt{(\sigma_\alpha^2+\sigma_\delta^2)/2}\) in arcsec, with `--sigma-floor` (0.05″) added in quadrature for systematics. 0.05″ gives χ²<sub>red</sub> ≈ 1 for pure linkages of 4 or more nights in PPDB data (0.1″ gave 0.16). `raErr` is already an on-sky error. Missing errors get `--sigma-default`. |
 | `station` | – | 0. |
 | `obsSubID` | `obssubid`, or `diaSourceId` | The source id with its data product, as used in ADES: `LSST-<product>-<id>`, with `--product` (default `AP-DS`, the prompt products). A bare `obssubid` gets the product from the `processing` column, for example `LSST-RFL-DS-…`. |
 | `obj` | `designation` | Truth label, with an `obsid` table or `--truth` (below). |

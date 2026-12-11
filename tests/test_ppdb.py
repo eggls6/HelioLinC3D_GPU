@@ -30,7 +30,7 @@ def test_columns_ids_and_cuts():
     assert (det.night == 61354).all()                                        # dayObs 2026-11-10
     assert det.time.iloc[0] - 61355.056312403816 == pytest.approx(32.184/86400, abs=2e-8)
     assert det.sigma_arcsec.iloc[1] == pytest.approx(0.1)                     # missing errors -> default
-    assert det.sigma_arcsec.iloc[0] == pytest.approx(np.hypot(0.1, 3600*np.sqrt((1.3e-5**2 + 1.2e-5**2)/2)))
+    assert det.sigma_arcsec.iloc[0] == pytest.approx(np.hypot(0.05, 3600*np.sqrt((1.3e-5**2 + 1.2e-5**2)/2)))
     assert len(_convert(drop_dipoles=True)) == 1
     assert len(_convert(min_reliability=0.5)) == 1
     assert len(_convert(drop_flagged=False, drop_negative=False)) == 4

@@ -101,6 +101,7 @@ nav:
       - Light time and self-consistent r(t): guide/light-time.md
       - Clustering: guide/clustering.md
       - Mean-state filtering and χ² ranking: guide/ranking.md
+      - Purity and dense cadence: guide/purity.md
       - Multiple observing stations: guide/multi-station.md
       - Running on a GPU: guide/gpu.md
       - Rolling windows: guide/rolling.md
@@ -129,6 +130,7 @@ nav:
           - Statistics: reference/api/stats.md
           - χ² refinement: reference/api/chi2.md
           - Rolling windows: reference/api/rolling.md
+          - Purity steps: reference/api/purify.md
           - PPDB conversion: reference/api/ppdb.md
           - Findability: reference/api/findability.md
           - SARC criteria: reference/api/sarc.md

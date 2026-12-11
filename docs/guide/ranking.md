@@ -39,6 +39,12 @@ propagation.
 The output is sorted by `chi2_red`. Real linkages with correct uncertainties have \(\chi^2_\mathrm{red} \approx 1\),
 while mixed clusters land at 10²–10⁶.
 
+The command line keeps linkages with \(\chi^2_\mathrm{red}\) < 10 (`--chi2-max`) and, for arcs spanning exactly 3
+nights, < 2 (`--chi2-max-3night`). On noiseless Rubin PPDB data every mixed linkage below 10 was a 3-night arc:
+two tracklets of one asteroid and one of another that happen to lie on one two-body orbit. These cuts assume
+calibrated errors (`ppdb --sigma-floor 0.05`). Pass a negative value to switch a cut off. See
+[Purity and dense cadence](purity.md).
+
 | Cut | Use |
 | --- | --- |
 | none | Diagnostics. Includes everything the clustering found. |

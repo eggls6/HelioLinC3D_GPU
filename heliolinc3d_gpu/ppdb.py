@@ -116,7 +116,7 @@ def _true(s):
 
 
 def convert(df, *, id_column='auto', min_snr=None, min_reliability=None, drop_negative=True, drop_dipoles=False,
-            drop_flagged=True, sigma_floor=0.1, sigma_default=0.1, keep=DEFAULT_KEEP, site=RUBIN_SITE,
+            drop_flagged=True, sigma_floor=0.05, sigma_default=0.1, keep=DEFAULT_KEEP, site=RUBIN_SITE,
             ephemeris='builtin', product='AP-DS', stats=None):
     """Convert one PPDB DataFrame into a HelioLinC detection table.
 
@@ -325,7 +325,8 @@ def add_arguments(p):
     p.add_argument('--keep-negative', action='store_true', help='keep negative difference-image sources')
     p.add_argument('--drop-dipoles', action='store_true', help='drop dipole sources')
     p.add_argument('--keep-flagged', action='store_true', help='keep sources with centroid/pixel flags set')
-    p.add_argument('--sigma-floor', type=float, default=0.1, help='systematic error added in quadrature [arcsec]')
+    p.add_argument('--sigma-floor', type=float, default=0.05,
+                   help='systematic error added in quadrature [arcsec]; 0.05 gives chi2_red ~ 1 on Rubin PPDB data')
     p.add_argument('--sigma-default', type=float, default=0.1, help='sigma where raErr/decErr are missing [arcsec]')
     p.add_argument('--site', type=float, nargs=3, default=list(RUBIN_SITE), metavar=('LON', 'LAT', 'HEIGHT'),
                    help='observatory east longitude [deg], latitude [deg], height [m]')

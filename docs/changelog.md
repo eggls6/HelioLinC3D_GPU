@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.8 (2026-12)
+
+Purity and deep-drilling changes from linking a 200,000-row Rubin PPDB Solar System excerpt. That data is
+noiseless (every detection is a known asteroid), so the new defaults are tuned without artefacts in the input.
+Details on the new page User guide → Purity and dense cadence.
+
+- **Cluster splitting**: a cluster holding two detections of one exposure is re-clustered with half the radius,
+  up to `--split-levels` (3) times. Completeness at `--cr 0.004` rose from 78 % to 93 % and at 0.008 from 27 % to 93 %; candidates at the
+  default radius halved and the χ² step is 5× faster.
+- **Exclusive linkages** (module `purify`, on by default in `link`): no detection is reported in two linkages;
+  best linkage first. `--keep-overlaps` restores the old output.
+- **New default χ² cuts** in `link`: `--chi2-max 10`, and `--chi2-max-3night 2` for arcs spanning exactly 3 nights,
+  where all mixed linkages were found. A negative value disables a cut. Previously all candidates were written.
+- **Error floor**: `ppdb --sigma-floor` default 0.05″ (was 0.1″), which gives χ²<sub>red</sub> ≈ 1 for pure linkages.
+- **Deep-drilling thinning**: `link` links at most `--thin-repeats` (3) exposures of a field per `--thin-gap`
+  (30) minutes, then re-attaches thinned detections within `--reattach-arcsec` (1″) of each orbit and refits.
+  A deep-drilling block went from 9.5 million tracklets (never finished) to 0.6 million (9 minutes).
+- Mixed linkages on the PPDB survey block: 12 in 2,577 (0.2.7, χ²<sub>red</sub> < 10) → 2 in 1,569 at 93.0 %
+  completeness.
+- `ppdb`'s missing-error default is unchanged (0.1″).
+
 ## 0.2.7 (2026-12)
 
 - **Rubin PPDB converter**: `heliolinc3d-gpu ppdb` (module `heliolinc3d_gpu.ppdb`) turns `DiaSource` exports, and

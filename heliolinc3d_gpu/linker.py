@@ -41,12 +41,14 @@ class HelioLinC:
         cross_station: also pair detections of different stations within a night.
         max_baseline: largest station separation [au] for cross-station pairs.
         tref: reference epoch [MJD]. Default: middle of the window.
+        split_levels: a cluster that holds two different detections from one exposure cannot be a single
+            object; it is clustered again with half the radius, up to this many times (0 disables).
     """
 
     def __init__(self, detections, backend=None, cr=0.002, min_samples=3, min_nights=3, tscale=None,
                  rho_scaled_radius=True, light_time=True, sc_iter=2, roots=(1, -1),
                  mean_state_var_limit=None, trim=0.25, tracklet_kw=None, cross_station=False,
-                 max_baseline=0.0, tref=None):
+                 max_baseline=0.0, tref=None, split_levels=3):
         self.B = backend or Backend()
         xp = self.xp = self.B.xp
         d = detections.reset_index(drop=True)
@@ -62,6 +64,10 @@ class HelioLinC:
         self.cr, self.min_samples, self.min_nights = cr, min_samples, min_nights
         self.rho_scaled, self.light_time, self.sc_iter, self.roots = rho_scaled_radius, light_time, sc_iter, roots
         self.var_limit, self.trim = mean_state_var_limit, trim
+        self.split_levels = split_levels
+        # exposure id per detection: same station and same time to 0.1 s
+        self.expo = np.unique(np.stack([st, np.round(d.time.values*864000).astype(np.int64)], 1), axis=0,
+                              return_inverse=True)[1].ravel()
         t0 = time.time()
         p = make_tracklets(u, t, self.night, st, o, cross_station=cross_station, max_baseline=max_baseline, **(tracklet_kw or {}))
         self.t_tracklets = time.time() - t0
@@ -74,7 +80,7 @@ class HelioLinC:
         self.chord = xp.sqrt(xp.sum((self.u[self.pj] - self.u[self.pi])**2, axis=1))
         self.base = xp.sqrt(xp.sum((self.o[self.pj] - self.o[self.pi])**2, axis=1))
         self.p_host = p
-        self.stats = dict(arrows_eval=0, arrows_adm=0, t_hyp=0.0)
+        self.stats = dict(arrows_eval=0, arrows_adm=0, t_hyp=0.0, splits=0)
 
     # ---------------------------------------------------------------------------------------------
     def _arrows(self, r0, rdot0, root):
@@ -121,6 +127,50 @@ class HelioLinC:
         xpp, vpp = propagate(xp, Pi[k], v[k], tref - tei[k])
         return sel[k], xpp, vpp, rhoi[k]
 
+    def _conflicted(self, lab_h, sel_h):
+        """Cluster labels that hold two different detections taken in the same exposure."""
+        m = lab_h >= 0
+        if not m.any():
+            return np.zeros(0, np.int64)
+        L = np.repeat(lab_h[m], 2); det = self.p_host[sel_h[m]].ravel()
+        ld = np.unique(np.stack([L, det], 1), axis=0)
+        le = np.unique(np.stack([ld[:, 0], self.expo[ld[:, 1]]], 1), axis=0)
+        nd = np.bincount(ld[:, 0]); ne = np.bincount(le[:, 0], minlength=len(nd))
+        return np.flatnonzero(ne < nd)
+
+    def _split(self, X6, lab, sel, eps):
+        """Re-cluster impossible clusters (two detections of one exposure) with half the radius, recursively.
+        A large radius chains neighbouring objects into one cluster that then fails the orbit fit; splitting
+        recovers them."""
+        xp = self.xp
+        lab_h = self.B.host(lab).copy(); sel_h = self.B.host(sel)
+        nxt = int(lab_h.max()) + 1 if lab_h.size else 0
+        bad = self._conflicted(lab_h, sel_h)
+        e = eps
+        for _ in range(self.split_levels):
+            if bad.size == 0:
+                break
+            e = e/2
+            new_bad = []
+            for b in bad:
+                idx = np.flatnonzero(lab_h == b)
+                sub = self.B.host(dbscan(self.B, X6[xp.asarray(idx)], e, self.min_samples))
+                lab_h[idx] = np.where(sub >= 0, sub + nxt, -1)
+                k = int(sub.max()) + 1 if sub.size else 0
+                if k:
+                    sub_lab = np.where(sub >= 0, sub, -1)
+                    c = self._conflicted(sub_lab, sel_h[idx])
+                    new_bad.extend((c + nxt).tolist())
+                nxt += k
+                self.stats['splits'] += 1
+            bad = np.array(new_bad, np.int64)
+        # relabel 0..k-1
+        used = lab_h >= 0
+        if used.any():
+            _, inv = np.unique(lab_h[used], return_inverse=True)
+            lab_h[used] = inv
+        return xp.asarray(lab_h)
+
     def link_hypothesis(self, r0, rdot0):
         """Candidate linkages of one hypothesis (both roots).
 
@@ -140,6 +190,8 @@ class HelioLinC:
             eps = self.cr*(min(1.0, float(xp.median(rho))) if self.rho_scaled else 1.0)
             try:
                 lab = dbscan(self.B, X6, eps, self.min_samples)
+                if self.split_levels:
+                    lab = self._split(X6, lab, sel, eps)
             except MemoryError:
                 self.stats['skipped'] = self.stats.get('skipped', 0) + 1
                 continue

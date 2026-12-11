@@ -10,6 +10,7 @@ from . import __version__
 from .backend import Backend
 from .linker import HelioLinC, hypothesis_grid
 from .synthetic import make_synthetic, evaluate
+from . import purify
 
 # ------------------------------------------------------------------------------------------------- io
 
@@ -59,7 +60,7 @@ def _linker_kwargs(a):
     kw = dict(cr=a.cr, min_samples=a.min_samples, min_nights=a.min_nights, light_time=not a.no_light_time,
               sc_iter=a.sc_iter, roots=tuple(a.roots), mean_state_var_limit=a.var_limit, trim=a.trim,
               rho_scaled_radius=not a.fixed_radius, cross_station=a.cross_station, max_baseline=a.max_baseline,
-              tref=a.tref, tscale=a.tscale)
+              tref=a.tref, tscale=a.tscale, split_levels=a.split_levels)
     tk = {}
     for name in ('dtmin', 'dtmax', 'ratemax_deg', 'ratemin_deg', 'rho_floor'):
         v = getattr(a, name)
@@ -69,28 +70,61 @@ def _linker_kwargs(a):
     return kw
 
 
+def _chi2_cut(df, a):
+    """Keep linkages below --chi2-max, and 3-night linkages below --chi2-max-3night."""
+    if not len(df):
+        return df
+    keep = np.ones(len(df), bool)
+    if a.chi2_max is not None and a.chi2_max >= 0:
+        keep &= df.chi2_red.values < a.chi2_max
+    if a.chi2_max_3night is not None and a.chi2_max_3night >= 0:
+        keep &= (df.n_nights.values > 3) | (df.chi2_red.values < a.chi2_max_3night)
+    return df[keep].reset_index(drop=True)
+
+
+def _postprocess(df, det, mask, a, B):
+    """chi2 cuts, re-attachment of thinned detections, exclusive de-duplication."""
+    df = _chi2_cut(df, a)
+    if len(df) and not mask.all() and a.reattach_arcsec:
+        df = purify.reattach(df, det, mask, a.reattach_arcsec, backend=B)
+        df = _chi2_cut(df, a)
+    if len(df) and not a.keep_overlaps:
+        n = len(df)
+        df = purify.exclusive(df)
+        print(f'exclusive: kept {len(df)} of {n} linkages (no shared detections)', flush=True)
+    return df
+
+
 def cmd_link(a):
+    import os, tempfile
     hyps = hypothesis_grid(a.r_min, a.r_max, a.n_r, a.rdot_max, a.n_rdot)
     kw = _linker_kwargs(a)
     t0 = time.time()
     use_gpu = {'auto': None, 'gpu': True, 'cpu': False}[a.device]
     B = Backend(use_gpu)
+    det = read_table(a.detections).reset_index(drop=True)
+    mask = purify.thin_exposures(det, a.thin_gap, a.thin_repeats)
+    linked = det[mask].reset_index(drop=True)
+    if not mask.all():
+        print(f'thinning: linking {mask.sum()} of {len(det)} detections (at most {a.thin_repeats} exposures '
+              f'of a field per {a.thin_gap:g} min)', flush=True)
     if a.window_nights:
         from .rolling import rolling, window_starts
-        det = read_table(a.detections)
         if a.tref is not None:
             raise SystemExit('--tref cannot be combined with --window-nights (each window uses its own epoch)')
         kw.pop('tref')
-        n = len(window_starts(det.night.values, a.window_nights, a.step_nights))
+        n = len(window_starts(linked.night.values, a.window_nights, a.step_nights))
         print(f'{B}: {n} windows of {a.window_nights} nights, step {a.step_nights}; {len(hyps)} hypotheses each',
               flush=True)
-        df = rolling(det, a.window_nights, a.step_nights, hyps, a.chi2_iters, a.chi2_max, a.merge, a.merge_chi2,
+        df = rolling(linked, a.window_nights, a.step_nights, hyps, a.chi2_iters,
+                     a.chi2_max if a.chi2_max is not None and a.chi2_max >= 0 else None, a.merge, a.merge_chi2,
                      backend=B, workers=a.workers, verbose=a.verbose, **kw)
+        df = _postprocess(df, det, mask, a, B)
         write_result(df, a.output)
         print(f'wrote {len(df)} linkages to {a.output} (total {time.time() - t0:.0f}s)')
         return
     if B.gpu or a.workers <= 1:
-        L = HelioLinC(read_table(a.detections), backend=B, **kw)
+        L = HelioLinC(linked, backend=B, **kw)
         print(f'{B}: {L.ntracklets} tracklets in {L.t_tracklets:.1f}s; {len(hyps)} hypotheses', flush=True)
         cands = []
         with np.errstate(all='ignore'):
@@ -100,16 +134,23 @@ def cmd_link(a):
                     print(f'  hypothesis {n}/{len(hyps)}  {time.time() - t0:.0f}s', flush=True)
     else:
         from multiprocessing import get_context
-        with get_context('spawn').Pool(a.workers, initializer=_init, initargs=(a.detections, kw)) as pool:
-            cands = pool.map(_work, hyps, chunksize=max(1, len(hyps)//(4*a.workers)))
-        L = HelioLinC(read_table(a.detections), backend=B, **kw)
+        path, tmp = a.detections, None
+        if not mask.all():
+            fd, tmp = tempfile.mkstemp(suffix='.pkl'); os.close(fd)
+            linked.to_pickle(tmp); path = tmp
+        try:
+            with get_context('spawn').Pool(a.workers, initializer=_init, initargs=(path, kw)) as pool:
+                cands = pool.map(_work, hyps, chunksize=max(1, len(hyps)//(4*a.workers)))
+        finally:
+            if tmp:
+                os.remove(tmp)
+        L = HelioLinC(linked, backend=B, **kw)
         print(f'{B} x {a.workers} processes: {L.ntracklets} tracklets; {len(hyps)} hypotheses', flush=True)
     t1 = time.time()
     cl = HelioLinC.merge(cands)
     print(f'hypotheses done in {t1 - t0:.0f}s; {len(cl)} unique candidates; chi2 refinement ...', flush=True)
     df = L.finalize(cl, a.chi2_iters)
-    if len(df) and a.chi2_max is not None:
-        df = df[df.chi2_red < a.chi2_max].reset_index(drop=True)
+    df = _postprocess(df, det, mask, a, B)
     write_result(df, a.output)
     print(f'wrote {len(df)} linkages to {a.output} (chi2 {time.time() - t1:.0f}s, total {time.time() - t0:.0f}s)')
 
@@ -237,6 +278,12 @@ def build_parser():
     g.add_argument('--dtmax', type=float, help='max pair separation [day]; 2 h if unset')
     g.add_argument('--ratemax-deg', type=float, help='max rate [deg/day]; 3 if unset')
     g.add_argument('--ratemin-deg', type=float, help='min rate [deg/day]; 0.001 if unset')
+    g.add_argument('--thin-gap', type=float, default=30.0,
+                   help='deep-drilling thinning: window [min] in which at most --thin-repeats exposures of one '
+                        'field are linked; 0 keeps all')
+    g.add_argument('--thin-repeats', type=int, default=3, help='exposures of one field linked per --thin-gap window')
+    g.add_argument('--reattach-arcsec', type=float, default=1.0,
+                   help='add thinned detections back to linkages whose orbit passes within this [arcsec]; 0 disables')
     g.add_argument('--cross-station', action='store_true', help='also pair detections of different stations')
     g.add_argument('--max-baseline', type=float, default=0.0, help='max station separation [au]')
     g.add_argument('--rho-floor', type=float, help='closest range [au] for the cross-station parallax widening; 0.05 if unset')
@@ -246,10 +293,17 @@ def build_parser():
     g.add_argument('--tscale', type=float, default=None, help='velocity scale [day]; a quarter of the window if unset')
     g.add_argument('--min-samples', type=int, default=3, help='DBSCAN min_samples')
     g.add_argument('--min-nights', type=int, default=3, help='minimum distinct nights per linkage')
+    g.add_argument('--split-levels', type=int, default=3,
+                   help='re-cluster clusters holding two detections of one exposure with half the radius, up to this many times')
     g.add_argument('--trim', type=float, default=0.25, help='tail fraction trimmed from the mean state')
     g.add_argument('--var-limit', type=float, default=None, help='max cluster position spread [au^2]; no limit if unset')
     g.add_argument('--chi2-iters', type=int, default=100, help='maximum Levenberg-Marquardt iterations')
-    g.add_argument('--chi2-max', type=float, default=None, help='keep linkages with chi2_red below this; keep all if unset')
+    g.add_argument('--chi2-max', type=float, default=10.0,
+                   help='keep linkages with chi2_red below this; a negative value keeps all')
+    g.add_argument('--chi2-max-3night', type=float, default=2.0,
+                   help='stricter chi2_red limit for linkages spanning exactly 3 nights; a negative value disables')
+    g.add_argument('--keep-overlaps', action='store_true',
+                   help='keep linkages that share detections (default: exclusive, best linkage first)')
     g = l.add_argument_group('rolling windows')
     g.add_argument('--window-nights', type=int, default=None,
                    help='link in rolling windows of this many nights; one window over all data if unset')

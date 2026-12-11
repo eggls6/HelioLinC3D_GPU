@@ -10,6 +10,7 @@ DBSCAN with radius \(\epsilon\) and `min_samples` finds the clusters.
 | `tscale` | `--tscale` | window/4 | \(\tau\) in days. It sets how velocities compare with positions. |
 | `min_samples` | `--min-samples` | 3 | Arrows needed for a core point. |
 | `min_nights` | `--min-nights` | 3 | Distinct nights needed in a linkage. |
+| `split_levels` | `--split-levels` | 3 | Re-cluster a cluster that holds two detections of one exposure with half the radius, up to this many times. |
 
 ## Why scale the radius with range
 
@@ -20,6 +21,14 @@ angular tolerance constant.
 
 Scaling per arrow, by dividing coordinates by \(\rho\), was also tried. It halved the recovery of close NEOs,
 because it distorts the geometry of the cluster.
+
+## Splitting impossible clusters
+
+DBSCAN chains neighbours, so a large radius joins the arrows of nearby objects into one cluster that then fails
+the orbit fit. A cluster that holds two different detections taken in the same exposure cannot be one object.
+Such a cluster is clustered again with ε/2, and its parts again with ε/4, up to `split_levels` times. On Rubin PPDB
+survey data this raised completeness at `--cr 0.004` from 78 % to 93 % and cut the candidates at the default
+radius by half. See [Purity and dense cadence](purity.md).
 
 ## Algorithm
 
