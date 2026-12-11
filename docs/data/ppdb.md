@@ -1,0 +1,93 @@
+# Rubin PPDB data
+
+The Rubin Prompt Products Database (PPDB) holds every difference-image detection (`DiaSource`) from Rubin
+Observatory. Its rows have times and astrometry but no observer position, so they need one conversion step before
+linking:
+
+```bash
+pip install "heliolinc3d-gpu[ppdb] @ git+https://github.com/eggls6/HelioLinC3D_GPU"   # adds astropy, pyarrow
+heliolinc3d-gpu ppdb diasources.csv -o detections.parquet --min-reliability 0.5
+heliolinc3d-gpu link detections.parquet -o linkages.parquet --window-nights 14 --workers 8
+```
+
+The converter is one file, `heliolinc3d_gpu/ppdb.py`, which also runs on its own with
+`python ppdb.py diasources.csv -o detections.parquet`. It reads `.csv`, `.csv.gz` and `.parquet`, several files or
+a glob at once, in chunks of `--chunksize` rows, and only the columns it needs.
+
+## Accepted tables
+
+| Table | Recognised by | `obsId` | Truth column `obj` |
+| --- | --- | --- | --- |
+| `DiaSource` rows (e.g. `ppdb.DiaSource`) | `diaSourceId`, `midpointMjdTai`, `ra`, `dec` | `diaSourceId` | – |
+| Solar System joins (MPC `obsid` + `DiaSource` + `ssObject` columns) | an `obsid` column | `obsid` | `designation` |
+
+Only `midpointMjdTai`, `ra` and `dec` are required. `--id-column` picks another identifier. Long integer ids are
+read as text, so 18-digit `diaSourceId`s stay exact. If a CSV stores them in float notation (`7.45e+17`), they have
+already lost digits, and the converter refuses to use them as `obsId`.
+
+With an `obj` column, `heliolinc3d-gpu evaluate` scores the linkages against the known objects.
+
+## What the converter computes
+
+| Output column | From | How |
+| --- | --- | --- |
+| `time` | `midpointMjdTai` | TAI to TDB with astropy (+32.184 s, plus the periodic TDB−TT term). |
+| `RA`, `DEC` | `ra`, `dec` | Unchanged (ICRF degrees); RA wrapped into [0, 360). |
+| `night` | `midpointMjdTai` | Rubin `dayObs` as an integer MJD, `floor(mjd − 0.5)`: the date in UTC−12h, which changes at Chilean midday. It equals the date in the `visit` id. |
+| `x_obs`, `y_obs`, `z_obs` | time and site | Heliocentric ecliptic J2000 position of the Simonyi Survey Telescope (−70.749417° E, −30.244639°, 2663 m) from astropy, including Earth rotation. Computed once per exposure. |
+| `sigma_arcsec` | `raErr`, `decErr` | \(\sqrt{(\sigma_\alpha^2+\sigma_\delta^2)/2}\) in arcsec, with `--sigma-floor` (0.1″) added in quadrature for systematics. `raErr` is already an on-sky error. Missing errors get `--sigma-default`. |
+| `station` | – | 0. |
+| `obsSubID` | `obssubid`, or `diaSourceId` | The source id with its data product, as used in ADES: `LSST-<product>-<id>`, with `--product` (default `AP-DS`, the prompt products). A bare `obssubid` gets the product from the `processing` column, for example `LSST-RFL-DS-…`. |
+| `obj` | `designation` | Truth label, with an `obsid` table or `--truth` (below). |
+
+Useful PPDB columns are copied through: `diaSourceId`, `visit`, `detector`, `band`, `psfMag`, `psfMagErr`, `snr`,
+`reliability`, `trailLength`, `ssObjectId`, and, for [ADES output](../guide/submission.md), `midpointMjdTai`,
+`raErr`, `decErr`, `ra_dec_Cov`. The linker ignores them.
+
+## Truth labels
+
+To count how many known objects are in a data set and how many the linker found
+([Findability and scoring](../guide/findability.md)), label the DiaSources with a Solar System table:
+
+```bash
+heliolinc3d-gpu ppdb diasources.csv -o det.parquet --truth ssobjects.csv
+heliolinc3d-gpu difi det.parquet
+```
+
+`--truth` takes tables with `visit`, `ra`, `dec` and `designation` (or `ssObjectId`), such as a join of DiaSources
+with ssObject and MPC data. A detection gets the label of the truth row in the same visit within `--truth-radius`
+(1″). Matching by position works even where `diaSourceId` was written as a float and lost digits.
+
+The observer positions agree with the PPDB's own Solar System columns (`helio_xyz − topo_xyz`, rotated to the
+ecliptic) to 15–60 km, under 0.05″ at the distances in that table. `--ephemeris de440` uses a JPL kernel instead of
+astropy's built-in ephemeris.
+
+## Detection cuts
+
+| Cut | Default | Option |
+| --- | --- | --- |
+| Negative difference-image sources (`isNegative`) | removed | `--keep-negative` |
+| Withdrawn sources (`timeWithdrawnMjdTai` set) | removed | – |
+| Bad centroids: `centroid_flag`, `glint_trail`, `pixelFlags_saturatedCenter`, `pixelFlags_crCenter`, `pixelFlags_nodataCenter`, `pixelFlags_offimage`, `pixelFlags_bad` | removed | `--keep-flagged` |
+| Dipoles (`isDipole`) | kept | `--drop-dipoles` |
+| Signal to noise (`snr`) | no cut | `--min-snr` |
+| Real/bogus score (`reliability`) | no cut | `--min-reliability` |
+
+A cut skips columns that the table does not have, and a missing value passes. Duplicate `obsId`s are dropped. The
+converter prints how many rows each cut removed.
+
+The `reliability` cut is the main lever on false detections, and with them on tracklet count and run time. In one
+1000-row LSSTCam `DiaSource` sample, 22% of rows were negative and 12% dipoles, and the median reliability of the
+rest was about 0.8.
+
+## Python
+
+```python
+import pandas as pd
+from heliolinc3d_gpu import HelioLinC, hypothesis_grid, ppdb
+
+det = ppdb.convert(pd.read_parquet('diasources.parquet'), min_reliability=0.5)
+result = HelioLinC(det).run(hypothesis_grid())
+```
+
+`ppdb.convert_files(paths, output, ...)` does the same for files, in chunks, and writes the result.

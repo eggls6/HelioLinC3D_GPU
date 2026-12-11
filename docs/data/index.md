@@ -17,6 +17,12 @@ tables column by column, with units, reference frames, types and examples.
 
     One row per candidate linkage: member detections, the hypothesis that found it, and the fitted orbit and χ².
 
+-   :material-database-import: **[Rubin PPDB data](ppdb.md)**
+
+    ---
+
+    Convert DiaSource exports from the Rubin Prompt Products Database into the input format, with observer positions.
+
 </div>
 
 ## Conventions

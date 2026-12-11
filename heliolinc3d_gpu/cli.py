@@ -1,4 +1,4 @@
-"""Command line interface: `heliolinc3d-gpu simulate | link | evaluate`."""
+"""Command line interface: `heliolinc3d-gpu simulate | ppdb | link | evaluate | difi | sarc | ades`."""
 import argparse
 import sys
 import time
@@ -123,8 +123,68 @@ def cmd_simulate(a):
 
 def cmd_evaluate(a):
     det = read_table(a.detections)
-    res = read_result(a.result, id_dtype=det.obsId.dtype)
+    res = read_result(a.result, id_dtype=det.obsId.to_numpy().dtype)   # pandas string ids -> object
     print(evaluate(det, res, min_nights=a.min_nights).to_string(index=False))
+
+def cmd_difi(a):
+    from . import findability as fi
+    det = read_table(a.detections)
+    if 'obj' not in det:
+        raise SystemExit('detections need a truth column obj (heliolinc3d-gpu ppdb --truth adds one)')
+    f = fi.findable_objects(det, metric=a.metric, min_nights=a.min_nights, tracklet_min_obs=a.tracklet_min_obs,
+                            max_obs_separation=a.max_obs_separation/24, min_angular_sep=a.min_angular_sep,
+                            min_obs=a.min_obs, min_nightly_obs=a.min_nightly_obs, window_nights=a.window_nights)
+    L = None
+    if a.result:
+        res = read_result(a.result, id_dtype=det.obsId.to_numpy().dtype)
+        L = fi.classify_linkages(det, res, a.contamination, a.linkage_min_obs)
+        f = fi.per_object(f, L)
+    print(fi.summarize(f, L, a.chi2_cuts if L is not None else ()).to_string(index=False))
+    if a.output:
+        f.to_csv(f'{a.output}_objects.csv', index=False)
+        msg = f'wrote {a.output}_objects.csv'
+        if L is not None:
+            write_result(L, f'{a.output}_linkages.csv')
+            msg += f' and {a.output}_linkages.csv'
+        print(msg)
+
+def _sarc_checked(a):
+    from . import sarc
+    det = read_table(a.detections)
+    res = read_result(a.result, id_dtype=det.obsId.to_numpy().dtype)
+    if a.chi2_max is not None and len(res):
+        res = res[res.chi2_red < a.chi2_max].reset_index(drop=True)
+    with np.errstate(all='ignore'):
+        chk = sarc.check_linkages(det, res, sigma=a.sigma, known_column=a.known_column)
+    return det, chk
+
+
+def cmd_sarc(a):
+    det, chk = _sarc_checked(a)
+    n = len(chk)
+    print(f'{n} linkages checked; {int(chk.sarc_ok.sum()) if n else 0} pass the Rubin SARC / MPC ITF criteria, '
+          f'{int(chk.sarc_unique.sum()) if n else 0} of them without shared detections')
+    if n:
+        if chk.sarc_ok.any():
+            print(chk[chk.sarc_ok].sarc_rule.value_counts().rename('passing, by rule').to_string())
+        top = chk[~chk.sarc_ok].sarc_reason.str.replace(r'[-\d.]+', '#', regex=True).value_counts().head(8)
+        print(top.rename('failing, by reason').to_string())
+    d = chk.copy()
+    for c in ('submit_obsIds', 'confirm_obsIds'):
+        d[c] = [' '.join(map(str, o)) for o in d[c]]
+    write_result(d, a.output)
+    print(f'wrote {a.output}')
+
+
+def cmd_ades(a):
+    from . import ades
+    det, chk = _sarc_checked(a)
+    sel = chk if a.all else chk[chk.sarc_unique]
+    col = 'obsIds' if a.all else 'submit_obsIds'
+    rows = ades.write_ades(a.output, det, sel, a.submitter, a.institution, a.measurer or (), a.funding, a.comment,
+                           a.trksub_prefix, a.trksub_start, col)
+    print(f'wrote {rows.trkSub.nunique()} linkages, {len(rows)} detections to {a.output} '
+          f'({"all linkages, unchecked" if a.all else "SARC-passing linkages without shared detections"})')
 
 # ---------------------------------------------------------------------------------------------- parser
 
@@ -151,6 +211,12 @@ def build_parser():
     s.add_argument('--field-deg', type=float, default=8.0, help='field half-width [deg]')
     s.add_argument('--seed', type=int, default=1, help='random seed')
     s.set_defaults(func=cmd_simulate)
+
+    c = sub.add_parser('ppdb', help='convert Rubin PPDB detections (csv/parquet) into linker input',
+                       formatter_class=_Fmt)
+    from . import ppdb
+    ppdb.add_arguments(c)
+    c.set_defaults(func=ppdb.run)
 
     l = sub.add_parser('link', help='link detections', formatter_class=_Fmt)
     l.add_argument('detections', help='.csv/.csv.gz/.parquet with obsId,time,RA,DEC,night,x_obs,y_obs,z_obs')
@@ -204,6 +270,59 @@ def build_parser():
     e.add_argument('result', help='output of heliolinc3d-gpu link')
     e.add_argument('--min-nights', type=int, default=3, help='nights needed to count an object as findable')
     e.set_defaults(func=cmd_evaluate)
+
+    d = sub.add_parser('difi', help='findable objects, and completeness and purity of a result (difi-style)',
+                       formatter_class=_Fmt)
+    d.add_argument('detections', help='detections with truth column obj')
+    d.add_argument('result', nargs='?', default=None, help='output of heliolinc3d-gpu link; findability only if omitted')
+    d.add_argument('-o', '--output', default=None, help='prefix for <prefix>_objects.csv and <prefix>_linkages.csv')
+    g = d.add_argument_group('findability')
+    g.add_argument('--metric', choices=('tracklets', 'singletons', 'sarc'), default='tracklets',
+                   help='tracklets: tracklets on min-nights nights; singletons: min-obs detections on min-nights '
+                        'nights; sarc: the detection pattern of the Rubin SARC criteria (other options ignored)')
+    g.add_argument('--min-nights', type=int, default=3, help='nights needed')
+    g.add_argument('--tracklet-min-obs', type=int, default=2, help='detections per tracklet')
+    g.add_argument('--max-obs-separation', type=float, default=1.5, help='max time between tracklet detections [h]')
+    g.add_argument('--min-angular-sep', type=float, default=1.0, help='min tracklet motion [arcsec]')
+    g.add_argument('--min-obs', type=int, default=6, help='detections needed (singletons metric)')
+    g.add_argument('--min-nightly-obs', type=int, default=1,
+                   help='detections per night when exactly min-nights nights (singletons metric)')
+    g.add_argument('--window-nights', type=int, default=None,
+                   help='pattern must fit in this many consecutive nights; whole data set if unset')
+    g = d.add_argument_group('linkage scoring')
+    g.add_argument('--contamination', type=float, default=20.0, help='max contamination of a found linkage [%%]')
+    g.add_argument('--linkage-min-obs', type=int, default=6, help='detections of the object needed in a linkage')
+    g.add_argument('--chi2-cuts', type=float, nargs='+', default=[np.inf, 10.0], help='chi2_red limits to report')
+    d.set_defaults(func=cmd_difi)
+
+    def sarc_args(q):
+        q.add_argument('detections', help='detections (from heliolinc3d-gpu ppdb)')
+        q.add_argument('result', help='output of heliolinc3d-gpu link')
+        q.add_argument('--chi2-max', type=float, default=10.0, help='only check linkages with chi2_red below this')
+        q.add_argument('--sigma', choices=('catalog', 'linker'), default='catalog',
+                       help='uncertainties for chi2/dof: ADES catalog errors with 0.01" floor, or sigma_arcsec')
+        q.add_argument('--known-column', default=None,
+                       help='detection column naming already-attributed objects; such linkages fail (e.g. obj)')
+
+    q = sub.add_parser('sarc', help='check linkages against Rubin SARC and MPC ITF-to-ITF criteria',
+                       formatter_class=_Fmt)
+    sarc_args(q)
+    q.add_argument('-o', '--output', default='sarc.csv', help='per-linkage report (.csv, .parquet, .pkl)')
+    q.set_defaults(func=cmd_sarc)
+
+    q = sub.add_parser('ades', help='write SARC-passing linkages as ADES PSV for Rubin X05', formatter_class=_Fmt)
+    sarc_args(q)
+    q.add_argument('-o', '--output', default='submission.psv', help='ADES PSV file')
+    q.add_argument('--submitter', required=True, help='submitter name, e.g. "A. Astronomer"')
+    q.add_argument('--institution', required=True, help='submitter institution')
+    q.add_argument('--measurer', action='append', help='measurer name (repeat); the submitter if unset')
+    q.add_argument('--funding', default=None, help='fundingSource header line')
+    q.add_argument('--comment', default='Rubin Prompt Products Database DiaSources',
+                   help='header comment naming the data product used')
+    q.add_argument('--trksub-prefix', default='HL', help='personal trkSub prefix (trkSubs have 8 characters)')
+    q.add_argument('--trksub-start', type=int, default=0, help='first trkSub number; continue across batches')
+    q.add_argument('--all', action='store_true', help='write every linkage, not only SARC-passing ones')
+    q.set_defaults(func=cmd_ades)
     return p
 
 

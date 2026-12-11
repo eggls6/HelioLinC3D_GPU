@@ -1,6 +1,6 @@
 # Command line
 
-Installing the package provides the `heliolinc3d-gpu` command with three subcommands. The help text below is from version 0.2.6.
+Installing the package provides the `heliolinc3d-gpu` command with seven subcommands. The help text below is from version 0.2.7.
 
 ## heliolinc3d-gpu simulate
 
@@ -23,6 +23,57 @@ options:
   --field-deg FIELD_DEG
                         field half-width [deg] (default: 8.0)
   --seed SEED           random seed (default: 1)
+```
+
+## heliolinc3d-gpu ppdb
+
+Converts Rubin PPDB detections into the input format. See [Rubin PPDB data](../data/ppdb.md).
+
+```text
+usage: heliolinc3d-gpu ppdb [-h] [-o OUTPUT] [--id-column ID_COLUMN] [--min-snr MIN_SNR]
+                            [--min-reliability MIN_RELIABILITY] [--keep-negative] [--drop-dipoles]
+                            [--keep-flagged] [--sigma-floor SIGMA_FLOOR]
+                            [--sigma-default SIGMA_DEFAULT] [--site LON LAT HEIGHT]
+                            [--ephemeris EPHEMERIS] [--product PRODUCT]
+                            [--truth TRUTH [TRUTH ...]] [--truth-radius TRUTH_RADIUS]
+                            [--chunksize CHUNKSIZE]
+                            inputs [inputs ...]
+
+positional arguments:
+  inputs                PPDB .csv, .csv.gz or .parquet files (globs allowed)
+
+options:
+  -h, --help            show this help message and exit
+  -o, --output OUTPUT   output .parquet or .csv (default: detections.parquet)
+  --id-column ID_COLUMN
+                        column used as obsId; auto: obsid if present, else diaSourceId (default:
+                        auto)
+  --min-snr MIN_SNR     drop detections with snr below this; no cut if unset
+  --min-reliability MIN_RELIABILITY
+                        drop detections with reliability below this; no cut if unset
+  --keep-negative       keep negative difference-image sources
+  --drop-dipoles        drop dipole sources
+  --keep-flagged        keep sources with centroid/pixel flags set
+  --sigma-floor SIGMA_FLOOR
+                        systematic error added in quadrature [arcsec] (default: 0.1)
+  --sigma-default SIGMA_DEFAULT
+                        sigma where raErr/decErr are missing [arcsec] (default: 0.1)
+  --site LON LAT HEIGHT
+                        observatory east longitude [deg], latitude [deg], height [m] (default:
+                        [-70.749417, -30.244639, 2663.0])
+  --ephemeris EPHEMERIS
+                        astropy ephemeris: builtin, or de440 (downloads a kernel) (default:
+                        builtin)
+  --product PRODUCT     Rubin data product for the ADES obsSubID LSST-<product>-<diaSourceId>,
+                        e.g. DP2-DS (default: AP-DS)
+  --truth TRUTH [TRUTH ...]
+                        PPDB Solar System tables (visit, ra, dec, designation) that label
+                        detections as known objects in a truth column obj, for findability and
+                        scoring
+  --truth-radius TRUTH_RADIUS
+                        match radius for --truth [arcsec] (default: 1.0)
+  --chunksize CHUNKSIZE
+                        rows read at a time (default: 1000000)
 ```
 
 ## heliolinc3d-gpu link
@@ -128,9 +179,137 @@ options:
                         nights needed to count an object as findable (default: 3)
 ```
 
+## heliolinc3d-gpu difi
+
+Findable objects, completeness and purity. See [Findability and scoring](../guide/findability.md).
+
+```text
+usage: heliolinc3d-gpu difi [-h] [-o OUTPUT] [--metric {tracklets,singletons,sarc}]
+                            [--min-nights MIN_NIGHTS] [--tracklet-min-obs TRACKLET_MIN_OBS]
+                            [--max-obs-separation MAX_OBS_SEPARATION]
+                            [--min-angular-sep MIN_ANGULAR_SEP] [--min-obs MIN_OBS]
+                            [--min-nightly-obs MIN_NIGHTLY_OBS] [--window-nights WINDOW_NIGHTS]
+                            [--contamination CONTAMINATION] [--linkage-min-obs LINKAGE_MIN_OBS]
+                            [--chi2-cuts CHI2_CUTS [CHI2_CUTS ...]]
+                            detections [result]
+
+positional arguments:
+  detections            detections with truth column obj
+  result                output of heliolinc3d-gpu link; findability only if omitted
+
+options:
+  -h, --help            show this help message and exit
+  -o, --output OUTPUT   prefix for <prefix>_objects.csv and <prefix>_linkages.csv
+
+findability:
+  --metric {tracklets,singletons,sarc}
+                        tracklets: tracklets on min-nights nights; singletons: min-obs detections
+                        on min-nights nights; sarc: the detection pattern of the Rubin SARC
+                        criteria (other options ignored) (default: tracklets)
+  --min-nights MIN_NIGHTS
+                        nights needed (default: 3)
+  --tracklet-min-obs TRACKLET_MIN_OBS
+                        detections per tracklet (default: 2)
+  --max-obs-separation MAX_OBS_SEPARATION
+                        max time between tracklet detections [h] (default: 1.5)
+  --min-angular-sep MIN_ANGULAR_SEP
+                        min tracklet motion [arcsec] (default: 1.0)
+  --min-obs MIN_OBS     detections needed (singletons metric) (default: 6)
+  --min-nightly-obs MIN_NIGHTLY_OBS
+                        detections per night when exactly min-nights nights (singletons metric)
+                        (default: 1)
+  --window-nights WINDOW_NIGHTS
+                        pattern must fit in this many consecutive nights; whole data set if unset
+
+linkage scoring:
+  --contamination CONTAMINATION
+                        max contamination of a found linkage [%] (default: 20.0)
+  --linkage-min-obs LINKAGE_MIN_OBS
+                        detections of the object needed in a linkage (default: 6)
+  --chi2-cuts CHI2_CUTS [CHI2_CUTS ...]
+                        chi2_red limits to report (default: [inf, 10.0])
+```
+
+## heliolinc3d-gpu sarc
+
+Checks linkages against the Rubin SARC and MPC ITF-to-ITF criteria. See [Submitting to the MPC](../guide/submission.md).
+
+```text
+usage: heliolinc3d-gpu sarc [-h] [--chi2-max CHI2_MAX] [--sigma {catalog,linker}]
+                            [--known-column KNOWN_COLUMN] [-o OUTPUT]
+                            detections result
+
+positional arguments:
+  detections            detections (from heliolinc3d-gpu ppdb)
+  result                output of heliolinc3d-gpu link
+
+options:
+  -h, --help            show this help message and exit
+  --chi2-max CHI2_MAX   only check linkages with chi2_red below this (default: 10.0)
+  --sigma {catalog,linker}
+                        uncertainties for chi2/dof: ADES catalog errors with 0.01" floor, or
+                        sigma_arcsec (default: catalog)
+  --known-column KNOWN_COLUMN
+                        detection column naming already-attributed objects; such linkages fail
+                        (e.g. obj)
+  -o, --output OUTPUT   per-linkage report (.csv, .parquet, .pkl) (default: sarc.csv)
+```
+
+## heliolinc3d-gpu ades
+
+Writes linkages that pass as ADES PSV for Rubin (X05). See [Submitting to the MPC](../guide/submission.md).
+
+```text
+usage: heliolinc3d-gpu ades [-h] [--chi2-max CHI2_MAX] [--sigma {catalog,linker}]
+                            [--known-column KNOWN_COLUMN] [-o OUTPUT] --submitter SUBMITTER
+                            --institution INSTITUTION [--measurer MEASURER] [--funding FUNDING]
+                            [--comment COMMENT] [--trksub-prefix TRKSUB_PREFIX]
+                            [--trksub-start TRKSUB_START] [--all]
+                            detections result
+
+positional arguments:
+  detections            detections (from heliolinc3d-gpu ppdb)
+  result                output of heliolinc3d-gpu link
+
+options:
+  -h, --help            show this help message and exit
+  --chi2-max CHI2_MAX   only check linkages with chi2_red below this (default: 10.0)
+  --sigma {catalog,linker}
+                        uncertainties for chi2/dof: ADES catalog errors with 0.01" floor, or
+                        sigma_arcsec (default: catalog)
+  --known-column KNOWN_COLUMN
+                        detection column naming already-attributed objects; such linkages fail
+                        (e.g. obj)
+  -o, --output OUTPUT   ADES PSV file (default: submission.psv)
+  --submitter SUBMITTER
+                        submitter name, e.g. "A. Astronomer"
+  --institution INSTITUTION
+                        submitter institution
+  --measurer MEASURER   measurer name (repeat); the submitter if unset
+  --funding FUNDING     fundingSource header line
+  --comment COMMENT     header comment naming the data product used (default: Rubin Prompt
+                        Products Database DiaSources)
+  --trksub-prefix TRKSUB_PREFIX
+                        personal trkSub prefix (trkSubs have 8 characters) (default: HL)
+  --trksub-start TRKSUB_START
+                        first trkSub number; continue across batches
+  --all                 write every linkage, not only SARC-passing ones
+```
+
 ## Examples
 
 ```bash
+# Rubin PPDB export -> linker input, then link a season in rolling windows
+heliolinc3d-gpu ppdb "ppdb_*.parquet" -o det.parquet --min-reliability 0.5
+heliolinc3d-gpu link det.parquet -o links.parquet --window-nights 14 --workers 8
+
+# how many objects were findable, and how many were found
+heliolinc3d-gpu ppdb "ppdb_*.parquet" -o det.parquet --truth ssobjects.parquet
+heliolinc3d-gpu difi det.parquet links.parquet --window-nights 14 -o score
+
+# check against the Rubin SARC criteria and write ADES
+heliolinc3d-gpu ades det.parquet links.parquet -o batch1.psv --submitter "A. Astronomer" --institution "Example U."
+
 # main belt only, fast
 heliolinc3d-gpu link det.parquet -o mba.parquet --r-min 1.8 --r-max 4 --n-r 12 --rdot-max 0.006 --n-rdot 5
 

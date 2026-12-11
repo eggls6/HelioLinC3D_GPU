@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.7 (2026-12)
+
+- **Rubin PPDB converter**: `heliolinc3d-gpu ppdb` (module `heliolinc3d_gpu.ppdb`) turns `DiaSource` exports, and
+  Solar System joins with MPC `obsid` and `designation`, into linker input. It converts TAI to TDB, adds the Rubin
+  observer position in heliocentric ecliptic J2000 from astropy, labels nights by `dayObs`, derives `sigma_arcsec`
+  from `raErr`/`decErr` with a systematic floor, and removes negative, withdrawn and badly flagged sources. Optional
+  SNR, reliability and dipole cuts. Reads CSV or parquet in chunks; 18-digit ids stay exact.
+- **Findability and scoring** in the style of [difi](https://github.com/moeyensj/difi): `heliolinc3d-gpu difi`
+  (module `findability`) counts the objects a linker should find (metrics `tracklets`, `singletons`, `sarc`,
+  optionally within a window of nights) and scores a result: pure, contaminated and mixed linkages, found objects,
+  completeness. `ppdb --truth` labels DiaSources with known objects from Solar System tables.
+- **Rubin SARC criteria**: `heliolinc3d-gpu sarc` (module `sarc`) checks each linkage against Rubin's rules for
+  community MPC submissions of X05 data (rules A, A3 with single-night confirmations, B for TNOs) and the MPC
+  ITF-to-ITF acceptance rules, refitting orbits to the submitted detections with the ADES uncertainties.
+- **ADES export**: `heliolinc3d-gpu ades` (module `ades`) writes the passing linkages, one per object, as ADES PSV
+  2022 with the X05 header and columns of Rubin's guidance (UTC times from TAI, floors on uncertainties,
+  `obsSubID`).
+- `ppdb` keeps `midpointMjdTai`, `raErr`, `decErr`, `ra_dec_Cov` and adds `obsSubID` (`--product`).
+- New optional dependency group `ppdb` (astropy, pyarrow).
+- `evaluate` works with string `obsId`s read by pandas 3.
+- Docs: new pages Data formats → Rubin PPDB data, User guide → Findability and scoring, and User guide →
+  Submitting to the MPC; the new commands in the command-line reference.
+
 ## 0.2.6 (2026-12)
 
 - Docs: new home-page introduction ("Linking asteroid detections from large surveys, on CPU or GPU").

@@ -13,6 +13,9 @@ pip install "heliolinc3d-gpu[gpu] @ git+https://github.com/eggls6/HelioLinC3D_GP
 heliolinc3d-gpu simulate demo.csv                    # small synthetic survey with truth
 heliolinc3d-gpu link demo.csv -o linkages.csv        # 180 (r, rdot) hypotheses, ranked by chi2
 heliolinc3d-gpu evaluate demo.csv linkages.csv
+heliolinc3d-gpu ppdb diasources.csv -o det.parquet --truth ssobjects.csv   # Rubin PPDB -> linker input ([ppdb])
+heliolinc3d-gpu difi det.parquet linkages.csv          # findable objects, completeness, purity (difi-style)
+heliolinc3d-gpu ades det.parquet linkages.csv --submitter "A. Astronomer" --institution "..."  # SARC check + ADES
 heliolinc3d-gpu link season.csv --window-nights 14 --step-nights 1   # rolling windows for long data sets
 ```
 
@@ -26,7 +29,7 @@ result = L.run(hg.hypothesis_grid())               # DataFrame sorted by chi2_re
 
 | Path | Contents |
 | --- | --- |
-| `heliolinc3d_gpu/` | The package: `linker`, `tracklets`, `geometry`, `propagate`, `cluster`, `stats`, `chi2`, `backend`, `synthetic`, `cli` |
+| `heliolinc3d_gpu/` | The package: `linker`, `tracklets`, `geometry`, `propagate`, `cluster`, `stats`, `chi2`, `backend`, `synthetic`, `rolling`, `ppdb`, `findability`, `sarc`, `ades`, `cli` |
 | `tests/` | pytest suite (propagation vs SPICE, DBSCAN vs scikit-learn, end-to-end linking, CLI) |
 | `examples/animation/` | Simulates and links the LSST field shown in the docs animation |
 | `examples/lsst/` | LSST-cadence simulation and evaluation scripts used for validation |

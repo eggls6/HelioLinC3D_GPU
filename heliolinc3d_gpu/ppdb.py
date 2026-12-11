@@ -1,0 +1,360 @@
+"""Convert Rubin PPDB tables (DiaSource, or DiaSource joined with ssObject/MPC data) into HelioLinC input.
+
+The PPDB gives detections with `midpointMjdTai`, `ra`, `dec` [deg] and their uncertainties, but no observer
+position. This module adds everything `HelioLinC` needs:
+
+- `time`: exposure midpoint converted from TAI to TDB,
+- `x_obs, y_obs, z_obs`: heliocentric ecliptic J2000 position of Rubin Observatory at `time` [au], from astropy,
+- `night`: the Rubin observing day (`dayObs`, the date in UTC-12h), so a night never splits at midnight in Chile,
+- `sigma_arcsec`: from `raErr`/`decErr`, with a systematic floor added in quadrature,
+- `obsId`: the MPC `obsid` when present, otherwise `diaSourceId`,
+- `obj`: truth label from `designation` (or `ssObjectId`) when present, for `heliolinc3d-gpu evaluate`.
+
+It also removes detections that cannot be real moving objects (negative difference-image sources, withdrawn
+sources, centroid failures, saturated or cosmic-ray centres), and optionally applies SNR, reliability and dipole
+cuts.
+
+Usage, from the command line::
+
+    heliolinc3d-gpu ppdb diasources.csv -o detections.parquet --min-reliability 0.5
+    python ppdb.py diasources.parquet -o detections.parquet      # the file also works stand-alone
+
+Needs `astropy` (`pip install astropy`); `pyarrow` for parquet files.
+"""
+import argparse
+import glob
+import sys
+import time as _time
+
+import numpy as np
+import pandas as pd
+
+OBLIQUITY_J2000_ARCSEC = 84381.448
+#: Rubin Observatory (Simonyi Survey Telescope): east longitude [deg], latitude [deg], height [m]
+RUBIN_SITE = (-70.749417, -30.244639, 2663.0)
+
+#: boolean PPDB flags that mark a centroid we should not use for astrometry
+FLAG_COLUMNS = ('centroid_flag', 'glint_trail', 'pixelFlags_saturatedCenter', 'pixelFlags_crCenter',
+                'pixelFlags_nodataCenter', 'pixelFlags_offimage', 'pixelFlags_bad')
+
+#: optional per-detection columns copied to the output when present
+DEFAULT_KEEP = ('diaSourceId', 'visit', 'detector', 'band', 'psfMag', 'psfMagErr', 'snr', 'reliability',
+                'trailLength', 'ssObjectId', 'midpointMjdTai', 'raErr', 'decErr', 'ra_dec_Cov')
+
+_ID_COLUMNS = ('diaSourceId', 'ssObjectId', 'visit')
+
+_NEEDED = {'midpointMjdTai', 'ra', 'dec', 'raErr', 'decErr', 'ra_dec_Cov', 'obsid', 'obssubid', 'processing', 'diaSourceId', 'designation',
+           'isNegative', 'isDipole', 'timeWithdrawnMjdTai', *FLAG_COLUMNS, *DEFAULT_KEEP}
+
+
+# ----------------------------------------------------------------------------------------- observer
+
+def observer_positions(mjd_tai, site=RUBIN_SITE, ephemeris='builtin'):
+    """Heliocentric ecliptic J2000 positions [au] of a ground site at TAI times (MJD).
+
+    Positions are computed once per distinct time (one per visit), so millions of detections are cheap.
+
+    Args:
+        mjd_tai: array of exposure-midpoint times, MJD TAI.
+        site: (east longitude [deg], latitude [deg], height [m]).
+        ephemeris: astropy solar-system ephemeris: 'builtin' (ERFA, ~10 km) or e.g. 'de440' (downloads a kernel).
+
+    Returns:
+        (n, 3) float64 array.
+    """
+    import astropy.units as u
+    from astropy.coordinates import EarthLocation, get_body_barycentric, solar_system_ephemeris
+    from astropy.time import Time
+
+    mjd_tai = np.asarray(mjd_tai, dtype=float)
+    ut, inv = np.unique(mjd_tai, return_inverse=True)
+    t = Time(ut, format='mjd', scale='tai')
+    loc = EarthLocation.from_geodetic(site[0]*u.deg, site[1]*u.deg, site[2]*u.m)
+    with solar_system_ephemeris.set(ephemeris):
+        helio = (get_body_barycentric('earth', t) - get_body_barycentric('sun', t)).xyz.to(u.au).value.T
+    geo = loc.get_gcrs(t).cartesian.xyz.to(u.au).value.T          # geocentre -> site, GCRS (ICRF-aligned)
+    x = helio + geo
+    eps = np.radians(OBLIQUITY_J2000_ARCSEC/3600)
+    ce, se = np.cos(eps), np.sin(eps)
+    ecl = np.stack([x[:, 0], ce*x[:, 1] + se*x[:, 2], -se*x[:, 1] + ce*x[:, 2]], axis=1)
+    return ecl[inv.ravel()]
+
+
+def tai_to_tdb(mjd_tai):
+    """MJD TAI -> MJD TDB (TT = TAI + 32.184 s, plus the periodic TDB-TT term)."""
+    from astropy.time import Time
+    return Time(np.asarray(mjd_tai, dtype=float), format='mjd', scale='tai').tdb.mjd
+
+
+def day_obs(mjd_tai):
+    """Rubin observing day as an integer MJD: the calendar date in UTC-12h (TAI-UTC is ignored)."""
+    return np.floor(np.asarray(mjd_tai, dtype=float) - 0.5).astype(np.int64)
+
+
+# ------------------------------------------------------------------------------------------ convert
+
+def _as_int(s):
+    """Integer id column (int64, or nullable Int64 with gaps) from text or numbers; float if not exact integers."""
+    if s.dtype.kind in 'iu' or str(s.dtype) == 'Int64':
+        return s
+    if s.dtype.kind == 'f':
+        ok = s.dropna()
+        return s.astype('Int64') if (ok.abs() <= 2**53).all() and (ok == np.round(ok)).all() else s
+    txt = s.astype('string').str.strip()
+    na = txt.isna().to_numpy()
+    if txt[~na].str.fullmatch(r'-?\d+').all():
+        v = txt.fillna('0').to_numpy(dtype=str).astype(np.int64)       # exact for 19-digit ids
+        return pd.Series(v, index=s.index) if not na.any() else pd.Series(pd.arrays.IntegerArray(v, na), index=s.index)
+    return s                                                            # not exact integers: keep as given
+
+
+def _true(s):
+    """Boolean mask of a flag column that may hold NaN or strings; NaN counts as not set."""
+    if s.dtype == bool:
+        return s.values
+    return s.astype(str).str.lower().isin(('true', '1', '1.0')).values
+
+
+def convert(df, *, id_column='auto', min_snr=None, min_reliability=None, drop_negative=True, drop_dipoles=False,
+            drop_flagged=True, sigma_floor=0.1, sigma_default=0.1, keep=DEFAULT_KEEP, site=RUBIN_SITE,
+            ephemeris='builtin', product='AP-DS', stats=None):
+    """Convert one PPDB DataFrame into a HelioLinC detection table.
+
+    Args:
+        df: PPDB rows with at least `midpointMjdTai`, `ra`, `dec`.
+        id_column: column used as `obsId`; 'auto' takes `obsid` if present, else `diaSourceId`.
+        min_snr: drop detections with `snr` below this (NaN passes).
+        min_reliability: drop detections with `reliability` below this (NaN passes).
+        drop_negative: drop negative difference-image sources (`isNegative`).
+        drop_dipoles: drop dipoles (`isDipole`).
+        drop_flagged: drop detections with any of `FLAG_COLUMNS` set.
+        sigma_floor: systematic astrometric error [arcsec] added in quadrature to the PPDB error.
+        sigma_default: `sigma_arcsec` where `raErr`/`decErr` are missing.
+        keep: extra columns copied through when present.
+        product: Rubin data product for the ADES `obsSubID` (LSST-<product>-<diaSourceId>), e.g. 'AP-DS' for
+            prompt (PPDB/alert) DiaSources or 'DP2-DS'. An `obssubid` column in the input takes precedence.
+        site: observatory (east longitude [deg], latitude [deg], height [m]); see `observer_positions`.
+        ephemeris: astropy solar-system ephemeris; see `observer_positions`.
+        stats: optional dict; the number of rows removed by each cut is added to it.
+
+    Returns:
+        DataFrame with obsId, time, RA, DEC, night, station, x_obs, y_obs, z_obs, sigma_arcsec (+ obj, extras).
+    """
+    stats = {} if stats is None else stats
+    missing = {'midpointMjdTai', 'ra', 'dec'} - set(df.columns)
+    if missing:
+        raise ValueError(f'input lacks required PPDB columns {sorted(missing)}')
+    if id_column == 'auto':
+        id_column = 'obsid' if 'obsid' in df.columns else 'diaSourceId'
+    if id_column not in df.columns:
+        raise ValueError(f'id column {id_column!r} not in input; pass id_column=')
+
+    def cut(mask, name):
+        n = int(mask.sum())
+        stats[name] = stats.get(name, 0) + n
+        return ~mask
+
+    keepm = np.ones(len(df), bool)
+    keepm &= cut(df[['midpointMjdTai', 'ra', 'dec']].isna().any(axis=1).values | df[id_column].isna().values,
+                 'missing time/ra/dec/id')
+    if 'timeWithdrawnMjdTai' in df:
+        keepm &= cut(df.timeWithdrawnMjdTai.notna().values, 'withdrawn')
+    if drop_negative and 'isNegative' in df:
+        keepm &= cut(_true(df.isNegative), 'negative')
+    if drop_dipoles and 'isDipole' in df:
+        keepm &= cut(_true(df.isDipole), 'dipole')
+    if drop_flagged:
+        flagged = np.zeros(len(df), bool)
+        for c in FLAG_COLUMNS:
+            if c in df:
+                flagged |= _true(df[c])
+        keepm &= cut(flagged, 'flagged')
+    if min_snr is not None and 'snr' in df:
+        keepm &= cut((df.snr < min_snr).values, f'snr<{min_snr}')
+    if min_reliability is not None and 'reliability' in df:
+        keepm &= cut((df.reliability < min_reliability).values, f'reliability<{min_reliability}')
+    d = df[keepm]
+
+    out = pd.DataFrame(index=d.index)
+    ids = d[id_column]
+    if id_column in _ID_COLUMNS:
+        ids = _as_int(ids)
+        if not (ids.dtype.kind in 'iu' or str(ids.dtype) == 'Int64'):
+            raise ValueError(f'{id_column} values are not all exact integers in the input (e.g. written as 7.45e+17); '
+                             'use id_column="obsid" or a parquet file')
+    out['obsId'] = ids.values
+    tai = d.midpointMjdTai.values.astype(float)
+    out['time'] = tai_to_tdb(tai)
+    out['RA'] = np.mod(d.ra.values.astype(float), 360.0)
+    out['DEC'] = d.dec.values.astype(float)
+    out['night'] = day_obs(tai)
+    out['station'] = 0
+    xyz = observer_positions(tai, site, ephemeris) if len(d) else np.zeros((0, 3))
+    out['x_obs'], out['y_obs'], out['z_obs'] = xyz.T
+    if {'raErr', 'decErr'} <= set(d.columns):
+        # raErr is already an on-sky error (it does not grow as 1/cos(dec)), so no cos(dec) factor
+        stat = 3600*np.sqrt(0.5*(d.raErr.values.astype(float)**2 + d.decErr.values.astype(float)**2))
+        sig = np.sqrt(stat**2 + sigma_floor**2)
+        out['sigma_arcsec'] = np.where(np.isfinite(sig), sig, sigma_default)
+    else:
+        out['sigma_arcsec'] = sigma_default
+    if 'obssubid' in d:
+        sub = d.obssubid.astype(str).str.strip()
+        if 'processing' in d:   # bare ids get their data product, e.g. RFL-DS -> LSST-RFL-DS-<id>
+            bare = ~sub.str.startswith('LSST-') & sub.str.fullmatch(r'\d+') & d.processing.notna()
+            sub = sub.where(~bare, 'LSST-' + d.processing.astype(str) + '-' + sub)
+        out['obsSubID'] = sub.values
+    elif 'diaSourceId' in d and product:
+        dsi = _as_int(d.diaSourceId)
+        if dsi.dtype.kind in 'iu' or str(dsi.dtype) == 'Int64':
+            out['obsSubID'] = [f'LSST-{product}-{v}' if v is not pd.NA else '' for v in dsi]
+    if 'designation' in d:
+        out['obj'] = d.designation.astype(str).values
+    elif 'ssObjectId' in d and id_column != 'ssObjectId':
+        out['obj'] = _as_int(d.ssObjectId).values
+    for c in keep:
+        if c in d and c not in out and c != id_column:
+            out[c] = (_as_int(d[c]) if c in _ID_COLUMNS else d[c]).values
+    return out.reset_index(drop=True)
+
+
+# ---------------------------------------------------------------------------------------------- io
+
+def iter_tables(paths, chunksize=1_000_000, extra_columns=()):
+    """Yield DataFrames from PPDB .csv(.gz) or .parquet files, in chunks, reading only the needed columns."""
+    want = _NEEDED | set(extra_columns)
+    for p in paths:
+        if p.endswith(('.parquet', '.pq')):
+            import pyarrow.parquet as pq
+            f = pq.ParquetFile(p)
+            cols = [c for c in f.schema_arrow.names if c in want]
+            for b in f.iter_batches(batch_size=chunksize, columns=cols):
+                yield b.to_pandas()
+        else:
+            # 18-19 digit ids are read as text, so a float parse cannot silently round them
+            yield from pd.read_csv(p, usecols=lambda c: c in want, chunksize=chunksize, low_memory=False,
+                                   dtype={c: str for c in _ID_COLUMNS})
+
+
+def write_table(df, path):
+    if path.endswith(('.parquet', '.pq')):
+        df.to_parquet(path, index=False)
+    else:
+        df.to_csv(path, index=False)
+
+
+def convert_files(paths, output, chunksize=1_000_000, verbose=True, truth=None, truth_radius=1.0, **kw):
+    """Convert PPDB files into one HelioLinC detection file (.parquet recommended, or .csv).
+
+    `truth`: optional list of PPDB Solar System tables used to label detections (`attach_truth`).
+    """
+    t0 = _time.time()
+    stats, parts, nin = {}, [], 0
+    for ch in iter_tables(paths, chunksize, extra_columns=kw.get('keep', DEFAULT_KEEP)):
+        nin += len(ch)
+        parts.append(convert(ch, stats=stats, **kw))
+        if verbose:
+            print(f'  read {nin} rows', flush=True)
+    if len({q.obsId.dtype.kind for q in parts}) > 1:          # integer and text ids from different files
+        for q in parts:
+            q['obsId'] = q.obsId.astype(str)
+    if not parts:
+        raise ValueError(f'no rows read from {paths}')
+    det = pd.concat(parts, ignore_index=True)
+    dup = det.obsId.duplicated()
+    stats['duplicate obsId'] = int(dup.sum())
+    det = det[~dup].sort_values(['time', 'obsId']).reset_index(drop=True)
+    for c in _ID_COLUMNS:   # nullable ints -> plain int64 when complete (parquet/CSV friendly)
+        if c in det and str(det[c].dtype) == 'Int64' and det[c].notna().all():
+            det[c] = det[c].astype(np.int64)
+    if truth:
+        det = attach_truth(det, truth, truth_radius, chunksize, verbose)
+    write_table(det, output)
+    if verbose:
+        print(f'{nin} PPDB rows -> {len(det)} detections in {det.night.nunique()} nights, '
+              f'{det.time.round(8).nunique()} exposures ({_time.time() - t0:.1f}s)')
+        for k, v in stats.items():
+            if v:
+                print(f'  removed {v:>9d}  {k}')
+        print(f'wrote {output}')
+    return det
+
+
+def attach_truth(det, truth_paths, radius_arcsec=1.0, chunksize=1_000_000, verbose=True):
+    """Label detections with the known object they belong to, from PPDB Solar System tables.
+
+    `truth_paths` are tables with `visit`, `ra`, `dec` and `designation` (or `ssObjectId`), such as a join of
+    DiaSources with ssObject/MPC data. A detection gets the label of the truth row in the same visit within
+    `radius_arcsec`; this works even where `diaSourceId` was stored in float notation and lost digits.
+    Unmatched detections get no label (unknown or false). Adds or replaces the column `obj`.
+    """
+    from scipy.spatial import cKDTree
+    if 'visit' not in det:
+        raise ValueError('matching truth needs the visit column in the detections (keep it in `keep`)')
+    tr = pd.concat(list(iter_tables(truth_paths, chunksize)), ignore_index=True)
+    labcol = 'designation' if 'designation' in tr else 'ssObjectId'
+    tr = tr.dropna(subset=['visit', 'ra', 'dec', labcol])
+    tv, dv = _as_int(tr.visit).astype(str).values, det.visit.astype(str).values
+    codes, _ = pd.factorize(np.concatenate([tv, dv]))
+
+    def unit(ra, dec, code):          # unit vector plus a visit coordinate that keeps visits 10 apart
+        ra, dec = np.radians(np.asarray(ra, float)), np.radians(np.asarray(dec, float))
+        return np.stack([np.cos(dec)*np.cos(ra), np.cos(dec)*np.sin(ra), np.sin(dec), 10.0*code], axis=1)
+
+    tree = cKDTree(unit(tr.ra, tr.dec, codes[:len(tv)]))
+    dist, j = tree.query(unit(det.RA, det.DEC, codes[len(tv):]), distance_upper_bound=np.radians(radius_arcsec/3600))
+    hit = np.isfinite(dist)
+    lab = tr[labcol].astype(str).values
+    det = det.copy()
+    det['obj'] = pd.Series(np.where(hit, lab[np.minimum(j, len(lab) - 1)], None), index=det.index, dtype=object)
+    if verbose:
+        print(f'truth: {hit.sum()} of {len(det)} detections matched to {len(tr)} known-object rows '
+              f'({det.obj.nunique()} objects)')
+    return det
+
+
+# --------------------------------------------------------------------------------------------- cli
+
+def add_arguments(p):
+    p.add_argument('inputs', nargs='+', help='PPDB .csv, .csv.gz or .parquet files (globs allowed)')
+    p.add_argument('-o', '--output', default='detections.parquet', help='output .parquet or .csv')
+    p.add_argument('--id-column', default='auto', help='column used as obsId; auto: obsid if present, else diaSourceId')
+    p.add_argument('--min-snr', type=float, default=None, help='drop detections with snr below this; no cut if unset')
+    p.add_argument('--min-reliability', type=float, default=None,
+                   help='drop detections with reliability below this; no cut if unset')
+    p.add_argument('--keep-negative', action='store_true', help='keep negative difference-image sources')
+    p.add_argument('--drop-dipoles', action='store_true', help='drop dipole sources')
+    p.add_argument('--keep-flagged', action='store_true', help='keep sources with centroid/pixel flags set')
+    p.add_argument('--sigma-floor', type=float, default=0.1, help='systematic error added in quadrature [arcsec]')
+    p.add_argument('--sigma-default', type=float, default=0.1, help='sigma where raErr/decErr are missing [arcsec]')
+    p.add_argument('--site', type=float, nargs=3, default=list(RUBIN_SITE), metavar=('LON', 'LAT', 'HEIGHT'),
+                   help='observatory east longitude [deg], latitude [deg], height [m]')
+    p.add_argument('--ephemeris', default='builtin', help="astropy ephemeris: builtin, or de440 (downloads a kernel)")
+    p.add_argument('--product', default='AP-DS',
+                   help='Rubin data product for the ADES obsSubID LSST-<product>-<diaSourceId>, e.g. DP2-DS')
+    p.add_argument('--truth', nargs='+', default=None,
+                   help='PPDB Solar System tables (visit, ra, dec, designation) that label detections as known '
+                        'objects in a truth column obj, for findability and scoring')
+    p.add_argument('--truth-radius', type=float, default=1.0, help='match radius for --truth [arcsec]')
+    p.add_argument('--chunksize', type=int, default=1_000_000, help='rows read at a time')
+
+
+def run(a):
+    expand = lambda pats: sorted({f for pat in pats for f in (glob.glob(pat) or [pat])})
+    paths = expand(a.inputs)
+    convert_files(paths, a.output, chunksize=a.chunksize, truth=expand(a.truth) if a.truth else None,
+                  truth_radius=a.truth_radius, product=a.product, id_column=a.id_column, min_snr=a.min_snr,
+                  min_reliability=a.min_reliability, drop_negative=not a.keep_negative,
+                  drop_dipoles=a.drop_dipoles, drop_flagged=not a.keep_flagged, sigma_floor=a.sigma_floor,
+                  sigma_default=a.sigma_default, site=tuple(a.site), ephemeris=a.ephemeris)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog='ppdb', description='Convert Rubin PPDB detections into HelioLinC input.',
+                                formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    add_arguments(p)
+    run(p.parse_args(argv))
+
+
+if __name__ == '__main__':
+    sys.exit(main())
