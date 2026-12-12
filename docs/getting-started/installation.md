@@ -17,6 +17,7 @@ HelioLinC3D_GPU needs Python 3.10 or newer, NumPy, SciPy and pandas. The GPU pat
 
     The `gpu` extra installs `cupy-cuda12x`. For other CUDA versions, install the matching CuPy wheel
     yourself, for example `pip install cupy-cuda11x`. See the [CuPy installation guide](https://docs.cupy.dev/en/stable/install.html).
+    RAPIDS `pylibcugraph` is not needed: without it, connected components use a built-in GPU routine.
 
 === "Development"
 

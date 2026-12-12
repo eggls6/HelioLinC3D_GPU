@@ -19,6 +19,8 @@ class Backend:
         xp: `cupy` or `numpy`.
         sparse, csgraph: matching sparse-matrix and graph modules (cupyx or scipy).
         gpu: whether the GPU is used.
+        has_cugraph: whether cupyx graph routines work (they need pylibcugraph). Without it, clustering uses
+            an array-only connected-components routine on the GPU.
     """
 
     def __init__(self, use_gpu=None):
@@ -31,10 +33,16 @@ class Backend:
             import cupyx.scipy.sparse as sparse
             import cupyx.scipy.sparse.csgraph as csgraph
             self.xp, self.sparse, self.csgraph = _cp, sparse, csgraph
+            try:
+                import pylibcugraph  # noqa: F401
+                self.has_cugraph = True
+            except Exception:  # not installed, or broken against this CUDA
+                self.has_cugraph = False
         else:
             import scipy.sparse as sparse
             import scipy.sparse.csgraph as csgraph
             self.xp, self.sparse, self.csgraph = np, sparse, csgraph
+            self.has_cugraph = False
 
     def asarray(self, a, dtype=None):
         return self.xp.asarray(a, dtype=dtype)

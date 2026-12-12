@@ -1,5 +1,5 @@
-"""Fixed-radius DBSCAN on a uniform grid hash. Pure array ops (sort, searchsorted, repeat, sparse
-connected components), so the same code runs on NumPy/SciPy and CuPy/cupyx."""
+"""Fixed-radius DBSCAN on a uniform grid hash. Pure array ops (sort, searchsorted, repeat, connected
+components), so the same code runs on NumPy/SciPy and CuPy/cupyx."""
 import numpy as np
 
 
@@ -13,9 +13,11 @@ def _expand(xp, lo, cnt):
     if total == 0:
         e = xp.zeros(0, dtype=xp.int64)
         return e, e
-    owner = xp.repeat(xp.arange(len(cnt), dtype=xp.int64), cnt)
-    start = xp.cumsum(cnt) - cnt
-    elem = lo[owner] + (xp.arange(total, dtype=xp.int64) - start[owner])
+    # owner of element k: first range whose cumulative count exceeds k (CuPy's repeat takes no array counts)
+    cum = xp.cumsum(cnt)
+    k = xp.arange(total, dtype=xp.int64)
+    owner = xp.searchsorted(cum, k, side='right').astype(xp.int64)
+    elem = lo[owner] + (k - (cum - cnt)[owner])
     return owner, elem
 
 
@@ -71,6 +73,54 @@ def neighbour_pairs(xp, X, eps, chunk=2_000_000, max_pairs=30_000_000):
     return xp.concatenate(out_i), xp.concatenate(out_j)
 
 
+def _scatter_min(xp, a, idx, val):
+    """a[idx] = min(a[idx], val) with repeated indices (NumPy ufunc.at, or cupyx.scatter_min)."""
+    if xp is np:
+        np.minimum.at(a, idx, val)
+    else:
+        import cupyx
+        cupyx.scatter_min(a, idx, val)
+
+
+def edge_components(xp, n, i, j):
+    """Connected components of an undirected graph given by edges (i, j), with array operations only.
+
+    Hook-and-compress label propagation: every edge hooks the root with the larger id under the smaller one,
+    then pointer jumping flattens the trees; repeat until no edge joins two roots. Runs on NumPy and CuPy and
+    needs no graph library (CuPy's `connected_components` needs pylibcugraph).
+
+    Returns:
+        (n,) labels; nodes in one component share the smallest node id of that component.
+    """
+    it = xp.int32 if n < 2**31 else xp.int64      # 32-bit atomics are supported on every GPU
+    lab = xp.arange(n, dtype=it)
+    if len(i) == 0:
+        return lab
+    i, j = xp.asarray(i, dtype=it), xp.asarray(j, dtype=it)
+    while True:
+        li, lj = lab[i], lab[j]
+        m = li != lj
+        if not bool(m.any()):
+            return lab
+        i, j, li, lj = i[m], j[m], li[m], lj[m]          # edges inside one tree never matter again
+        _scatter_min(xp, lab, xp.maximum(li, lj), xp.minimum(li, lj))
+        while True:                                       # pointer jumping to the roots
+            nxt = lab[lab]
+            if bool((nxt == lab).all()):
+                break
+            lab = nxt
+
+
+def connected_components(backend, n, i, j):
+    """Component label of each of n nodes: SciPy on the CPU; on the GPU cupyx (if pylibcugraph is installed),
+    else `edge_components`."""
+    if backend.gpu and not backend.has_cugraph:
+        return edge_components(backend.xp, n, i, j)
+    w = backend.xp.ones(len(i), dtype=backend.xp.float32)
+    g = backend.sparse.coo_matrix((w, (i, j)), shape=(n, n)).tocsr()
+    return backend.xp.asarray(backend.csgraph.connected_components(g, directed=False)[1])
+
+
 def dbscan(backend, X, eps, min_samples=3):
     """DBSCAN labels (-1 = noise). Core points match sklearn exactly; a border point reachable from
     several clusters is assigned to one of them (as in sklearn, order dependent)."""
@@ -86,10 +136,7 @@ def dbscan(backend, X, eps, min_samples=3):
         return labels
     cc = core[i] & core[j]
     ci, cj = i[cc], j[cc]
-    w = xp.ones(len(ci), dtype=xp.float32)
-    g = backend.sparse.coo_matrix((w, (ci, cj)), shape=(n, n)).tocsr()
-    _, comp = backend.csgraph.connected_components(g, directed=False)
-    comp = xp.asarray(comp)
+    comp = connected_components(backend, n, ci, cj)
     labels = xp.where(core, comp, -1)
     # border points: attach to the component of a core neighbour
     bi = xp.concatenate([i[core[j] & ~core[i]], j[core[i] & ~core[j]]])

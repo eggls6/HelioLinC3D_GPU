@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.11 (2026-12)
+
+- **GPU fix**: neighbour search no longer calls `repeat` with an array of counts, which CuPy rejects
+  ("cupy.ndaray cannot be specified as `repeats` argument"). The owner of each candidate pair now comes from
+  `searchsorted` on the cumulative counts.
+- `geometry.radial_state` no longer uses `xp.shape`.
+- **GPU-path tests on the CPU**: `tests/cupy_shim.py` is a strict CuPy stand-in. Like CuPy, it refuses implicit
+  conversion to NumPy (NumPy and SciPy functions, `__array__`), NumPy arrays mixed with device arrays in
+  arithmetic, indexing and `xp` calls, and array `repeats`. `tests/test_gpu_path.py` runs DBSCAN, the linker,
+  rolling windows, re-attachment and `link --device gpu` (single window and rolling) through it and requires the
+  same linkages as on the CPU. It reproduced the `repeat` crash before the fix, and found nothing else.
+
+## 0.2.10 (2026-12)
+
+- **GPU fix**: clustering on the GPU no longer needs RAPIDS `pylibcugraph`. `link --device gpu` stopped with
+  "pylibcugraph is not available" because CuPy's `connected_components` requires it. Without pylibcugraph,
+  connected components now run as array-only hook-and-compress label propagation on the device
+  (`cluster.edge_components`); with it, cupyx is used as before. `Backend.has_cugraph` reports which.
+- Tests compare the new routine with SciPy on random graphs and long chains, and DBSCAN labels on both paths.
+
 ## 0.2.9 (2026-12)
 
 Parquet support across the PPDB tools.

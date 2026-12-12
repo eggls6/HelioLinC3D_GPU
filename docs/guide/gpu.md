@@ -1,7 +1,12 @@
 # Running on a GPU
 
 All work inside the hypothesis loop is written against an array module `xp`. On a GPU, that is CuPy, with
-`cupyx.scipy.sparse.csgraph` for connected components. Otherwise it is NumPy and SciPy.
+connected components computed on the device. Otherwise it is NumPy and SciPy.
+
+CuPy's own `connected_components` needs RAPIDS `pylibcugraph`. If that is installed, it is used; otherwise
+HelioLinC3D_GPU uses its own array-only routine (hook-and-compress label propagation with `cupyx.scatter_min`),
+which gives the same clusters. `Backend().has_cugraph` tells which one runs. pylibcugraph is optional:
+`pip install pylibcugraph-cu12` (Linux, CUDA 12).
 
 ```python
 import heliolinc3d_gpu as hg
@@ -16,8 +21,10 @@ heliolinc3d-gpu link det.csv --device gpu      # or auto (default) / cpu
 ```
 
 !!! warning "Status"
-    The GPU path uses the same code as the CPU path, but it has not yet been run on GPU hardware. Please report
-    problems in an issue.
+    The GPU path uses the same code as the CPU path. The test suite runs it on a strict CuPy stand-in
+    (`tests/cupy_shim.py`), which rejects implicit device-to-host conversion, NumPy arrays mixed with device
+    arrays, and array repeat counts, and checks that the linkages equal the CPU ones. It does not reproduce every
+    CuPy restriction; please report problems on real hardware in an issue.
 
 ## What runs on the device
 

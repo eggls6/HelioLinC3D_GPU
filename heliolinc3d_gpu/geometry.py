@@ -30,8 +30,8 @@ def sphere_intercept(xp, u, o, r, root):
 def radial_state(xp, r0, rdot0, h, dt, nsteps=8):
     """(r, rdot) at t0+dt from the radial Kepler equation r'' = -GM/r^2 + h^2/r^3 (RK4, nsteps steps).
     h is the specific angular momentum; scalars or arrays broadcast against dt."""
-    r = xp.broadcast_to(xp.asarray(r0, dtype=float), xp.shape(dt)).copy()
-    v = xp.broadcast_to(xp.asarray(rdot0, dtype=float), xp.shape(dt)).copy()
+    r = xp.broadcast_to(xp.asarray(r0, dtype=float), xp.asarray(dt).shape).copy()
+    v = xp.broadcast_to(xp.asarray(rdot0, dtype=float), xp.asarray(dt).shape).copy()
     h2 = h*h
     s = dt/nsteps
     hs, s6 = 0.5*s, s/6
