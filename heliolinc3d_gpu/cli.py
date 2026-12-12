@@ -11,6 +11,7 @@ from .backend import Backend
 from .linker import HelioLinC, hypothesis_grid
 from .synthetic import make_synthetic, evaluate
 from . import purify
+from .progress import Progress
 
 # ------------------------------------------------------------------------------------------------- io
 
@@ -126,7 +127,8 @@ def cmd_link(a):
               flush=True)
         df = rolling(linked, a.window_nights, a.step_nights, hyps, a.chi2_iters,
                      a.chi2_max if a.chi2_max is not None and a.chi2_max >= 0 else None, a.merge, a.merge_chi2,
-                     backend=B, workers=a.workers, verbose=a.verbose, **kw)
+                     backend=B, workers=a.workers, verbose=a.verbose, progress=a.progress,
+                     progress_interval=a.progress_interval, **kw)
         df = _postprocess(df, det, mask, a, B)
         write_result(df, a.output)
         print(f'wrote {len(df)} linkages to {a.output} (total {time.time() - t0:.0f}s)')
@@ -135,11 +137,15 @@ def cmd_link(a):
         L = HelioLinC(linked, backend=B, **kw)
         print(f'{B}: {L.ntracklets} tracklets in {L.t_tracklets:.1f}s; {len(hyps)} hypotheses', flush=True)
         cands = []
-        with np.errstate(all='ignore'):
+        nc = 0
+        with np.errstate(all='ignore'), Progress(len(hyps), 'hypotheses', a.progress, interval=a.progress_interval,
+                                                 unit='hypotheses') as bar:
             for n, h in enumerate(hyps):
                 cands.append(L.link_hypothesis(*h))
+                nc += len(cands[-1])
+                bar.update(n + 1, f'r={h[0]:.3g} au, rdot={h[1]:+.3g} au/d; {nc} clusters so far')
                 if a.verbose and n % 20 == 0:
-                    print(f'  hypothesis {n}/{len(hyps)}  {time.time() - t0:.0f}s', flush=True)
+                    bar.write(f'  hypothesis {n}/{len(hyps)}  {time.time() - t0:.0f}s')
     else:
         from multiprocessing import get_context
         path, tmp = a.detections, None
@@ -148,7 +154,12 @@ def cmd_link(a):
             linked.to_pickle(tmp); path = tmp
         try:
             with get_context('spawn').Pool(a.workers, initializer=_init, initargs=(path, kw)) as pool:
-                cands = pool.map(_work, hyps, chunksize=max(1, len(hyps)//(4*a.workers)))
+                cands = []
+                with Progress(len(hyps), f'hypotheses ({a.workers} processes)', a.progress,
+                              interval=a.progress_interval, unit='hypotheses') as bar:
+                    for c in pool.imap(_work, hyps, chunksize=max(1, len(hyps)//(20*a.workers))):
+                        cands.append(c)
+                        bar.update(len(cands))
         finally:
             if tmp:
                 os.remove(tmp)
@@ -157,7 +168,7 @@ def cmd_link(a):
     t1 = time.time()
     cl = HelioLinC.merge(cands)
     print(f'hypotheses done in {t1 - t0:.0f}s; {len(cl)} unique candidates; chi2 refinement ...', flush=True)
-    df = L.finalize(cl, a.chi2_iters)
+    df = L.finalize(cl, a.chi2_iters, progress=a.progress, progress_interval=a.progress_interval)
     df = _postprocess(df, det, mask, a, B)
     write_result(df, a.output)
     print(f'wrote {len(df)} linkages to {a.output} (chi2 {time.time() - t1:.0f}s, total {time.time() - t0:.0f}s)')
@@ -321,7 +332,11 @@ def build_parser():
     g = l.add_argument_group('execution')
     g.add_argument('--device', choices=('auto', 'gpu', 'cpu'), default='auto', help='array backend')
     g.add_argument('--workers', type=int, default=1, help='CPU processes: over hypotheses, or over windows when rolling (ignored on GPU)')
-    g.add_argument('-v', '--verbose', action='store_true', help='progress output')
+    g.add_argument('-v', '--verbose', action='store_true', help='extra per-window and per-hypothesis lines')
+    g.add_argument('--progress', choices=('auto', 'bar', 'log', 'off'), default='auto',
+                   help='progress with ETA on stderr: a bar on a terminal (auto), a line every '
+                        '--progress-interval seconds (log, the auto choice when stderr is a file), or none')
+    g.add_argument('--progress-interval', type=float, default=30.0, help='seconds between progress lines in log mode')
     l.set_defaults(func=cmd_link)
 
     e = sub.add_parser('evaluate', help='score a result against the truth column obj',

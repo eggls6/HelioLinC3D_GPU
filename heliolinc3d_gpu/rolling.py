@@ -10,6 +10,7 @@ from .linker import HelioLinC, hypothesis_grid
 from . import geometry as ge
 from . import chi2 as chi2mod
 from .propagate import propagate
+from .progress import Progress
 
 
 def window_starts(nights, window_nights=14, step_nights=1):
@@ -27,16 +28,28 @@ def window_starts(nights, window_nights=14, step_nights=1):
 
 
 def link_window(detections, start, window_nights, hypotheses, backend=None, chi2_iters=100, chi2_max=None,
-                **linker_kw):
-    """Link the detections of one window. Returns the ranked linkages with `window_start`, `window_end`."""
+                callback=None, **linker_kw):
+    """Link the detections of one window. Returns the ranked linkages with `window_start`, `window_end`.
+
+    `callback(stage, done, total, info)`, if given, is called after every hypothesis (stage 'hypotheses') and
+    every fit iteration (stage 'chi2').
+    """
     night = detections.night.values
     sub = detections[(night >= start) & (night < start + window_nights)]
     if sub.night.nunique() < linker_kw.get('min_nights', 3):
         return pd.DataFrame()
     L = HelioLinC(sub, backend=backend, **linker_kw)
+    cands = []
     with np.errstate(all='ignore'):
-        cands = [L.link_hypothesis(float(r), float(rd)) for r, rd in hypotheses]
-    res = L.finalize(HelioLinC.merge(cands), chi2_iters)
+        for k, (r, rd) in enumerate(hypotheses):
+            cands.append(L.link_hypothesis(float(r), float(rd)))
+            if callback is not None:
+                callback('hypotheses', k + 1, len(hypotheses), f'{L.ntracklets} tracklets')
+    cl = HelioLinC.merge(cands)
+    cb = None
+    if callback is not None:
+        cb = lambda i, n, a: callback('chi2', i, n, f'chi2 fit of {len(cl)} candidates, {a} still improving')
+    res = L.finalize(cl, chi2_iters, callback=cb)
     if len(res) and chi2_max is not None:
         res = res[res.chi2_red < chi2_max]
     if len(res):
@@ -84,7 +97,8 @@ def merge_windows(results, mode='subset', merge_chi2=10.0):
     return df.drop(columns='_key')
 
 
-def union_refit(detections, df, merge_chi2=10.0, chi2_iters=100, backend=None):
+def union_refit(detections, df, merge_chi2=10.0, chi2_iters=100, backend=None, progress=None,
+                progress_interval=30.0):
     """Join linkages that share detections into one arc per connected group, and keep the joined arc if a
     single two-body fit of all its detections has chi2_red < merge_chi2. Otherwise the members stay as they are.
 
@@ -134,8 +148,11 @@ def union_refit(detections, df, merge_chi2=10.0, chi2_iters=100, backend=None):
     o = detections[['x_obs', 'y_obs', 'z_obs']].values[mem].astype(float)
     sig_arc = detections.sigma_arcsec.values[mem] if 'sigma_arcsec' in detections else np.full(len(mem), 0.1)
     tt = t_all[mem] - tref[ci]
-    S, c2, dof = chi2mod.refine(xp, xp.asarray(S1), xp.asarray(ci), xp.asarray(u), xp.asarray(tt), xp.asarray(o),
-                                xp.asarray(np.radians(sig_arc/3600)), 0.0, iters=chi2_iters)
+    with Progress(chi2_iters, f'union refit ({len(groups)} joined arcs)', progress, interval=progress_interval,
+                  unit='iterations') as bar:
+        S, c2, dof = chi2mod.refine(xp, xp.asarray(S1), xp.asarray(ci), xp.asarray(u), xp.asarray(tt), xp.asarray(o),
+                                    xp.asarray(np.radians(sig_arc/3600)), 0.0, iters=chi2_iters,
+                                    callback=lambda i, n, a: bar.update(i, f'{a} still improving'))
     S, c2, dof = B.host(S), B.host(c2), B.host(dof)
     red = c2/np.maximum(dof, 1)
     night = detections.night.values
@@ -175,7 +192,8 @@ def _run_window(args):
 
 
 def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_iters=100, chi2_max=None,
-            merge='union', merge_chi2=10.0, backend=None, workers=1, verbose=False, **linker_kw):
+            merge='union', merge_chi2=10.0, backend=None, workers=1, verbose=False, progress=None,
+            progress_interval=30.0, **linker_kw):
     """Link a long data set in rolling windows.
 
     Every window spans `window_nights` consecutive `night` labels and is shifted by `step_nights`.
@@ -195,6 +213,9 @@ def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_i
         backend: `Backend`; on a GPU, windows run one after another.
         workers: CPU processes; windows are distributed over them.
         verbose: print one line per window.
+        progress: progress display with ETA on stderr: 'auto', 'bar', 'log' or None/'off'. Counts windows; in a
+            single process it also follows the hypotheses and the fit inside the current window.
+        progress_interval: seconds between lines in 'log' mode.
         **linker_kw: passed to `HelioLinC` (cr, light_time, cross_station, ...).
 
     Returns:
@@ -206,22 +227,35 @@ def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_i
     B = backend or Backend()
     t0 = time.time()
     jobs = [(s, window_nights, hyps, chi2_iters, chi2_max, linker_kw) for s in starts]
+    bar = Progress(len(starts), 'windows', progress, interval=progress_interval, unit='windows')
+    nlink = 0
     if B.gpu or workers <= 1:
         results = []
         for n, s in enumerate(starts):
-            results.append(link_window(detections, s, window_nights, hyps, B, chi2_iters, chi2_max, **linker_kw))
+            head = f'window {n + 1}/{len(starts)} nights {s}-{s + window_nights - 1}'
+
+            def cb(stage, done, total, info, n=n, head=head):
+                frac = 0.9*done/total if stage == 'hypotheses' else 0.9 + 0.1*done/total
+                what = f'hyp {done}/{total}, {info}' if stage == 'hypotheses' else info
+                bar.update(n + frac, f'{head}: {what}; {nlink} linkages so far')
+            results.append(link_window(detections, s, window_nights, hyps, B, chi2_iters, chi2_max,
+                                       callback=cb if bar.enabled else None, **linker_kw))
+            nlink += len(results[-1])
+            bar.update(n + 1, f'{head} done; {nlink} linkages so far', force=bar.mode == 'bar')
             if verbose:
-                print(f'window {n + 1}/{len(starts)} nights {s}-{s + window_nights - 1}: '
-                      f'{len(results[-1])} linkages, {time.time() - t0:.0f}s', flush=True)
+                bar.write(f'{head}: {len(results[-1])} linkages, {time.time() - t0:.0f}s')
     else:
         from multiprocessing import get_context
         with get_context('spawn').Pool(workers, initializer=_init, initargs=(detections,)) as pool:
             results = []
             for n, r in enumerate(pool.imap(_run_window, jobs)):
                 results.append(r)
+                nlink += len(r)
+                bar.update(n + 1, f'{nlink} linkages so far ({workers} processes)')
                 if verbose:
-                    print(f'window {n + 1}/{len(starts)}: {len(r)} linkages, {time.time() - t0:.0f}s', flush=True)
+                    bar.write(f'window {n + 1}/{len(starts)}: {len(r)} linkages, {time.time() - t0:.0f}s')
+    bar.close()
     if merge == 'union':
         df = merge_windows(results, 'subset', merge_chi2)
-        return union_refit(detections, df, merge_chi2, chi2_iters, B)
+        return union_refit(detections, df, merge_chi2, chi2_iters, B, progress, progress_interval)
     return merge_windows(results, merge, merge_chi2)

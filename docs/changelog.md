@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.14 (2026-12)
+
+- **Progress with ETA** for `link`: a bar on a terminal, or a line every 30 s when stderr goes to a file. It
+  follows the hypotheses, the χ² fit (iterations and clusters still improving), rolling windows (including the
+  hypotheses and the fit inside the current window) and the union refit. New options `--progress
+  {auto,bar,log,off}` and `--progress-interval`; `-v` keeps its extra per-window lines. See
+  [Scaling up](guide/scaling.md#following-a-long-run).
+- New module `heliolinc3d_gpu.progress` (no extra dependency). `HelioLinC.run`, `HelioLinC.finalize`,
+  `rolling` and `union_refit` take `progress=`; `chi2.refine` and `finalize` take a per-iteration `callback`.
+- With `--workers N`, hypotheses are now collected as they finish (`imap`), so progress updates during the run.
+
 ## 0.2.13 (2026-12)
 
 - **GPU fix**: neighbour search with more than 2 million candidate pairs per stencil offset stopped with

@@ -12,6 +12,7 @@ from .cluster import dbscan
 from .stats import trimmed_mean_var
 from .tracklets import make_tracklets
 from . import chi2 as chi2mod
+from .progress import Progress, resolve_mode
 
 
 class HelioLinC:
@@ -218,32 +219,38 @@ class HelioLinC:
                 out.append((ids, mean_h[L], vp_h[L], vv_h[L], r0, rdot0, root, vp_h[L]/eps**2))
         return out
 
-    def run(self, hypotheses, chi2_iters=100, verbose=False):
+    def run(self, hypotheses, chi2_iters=100, verbose=False, progress=None, progress_interval=30.0):
         """Link all hypotheses, merge duplicates and rank the candidates.
 
         Args:
             hypotheses: iterable of (r [au], rdot [au/day]) at `tref`, e.g. from `hypothesis_grid`.
             chi2_iters: Levenberg-Marquardt iterations of the final fit.
             verbose: print progress every 20 hypotheses.
+            progress: progress display with ETA on stderr: 'auto', 'bar', 'log' or None/'off' (see `progress.Progress`).
+            progress_interval: seconds between lines in 'log' mode.
 
         Returns:
             DataFrame sorted by `chi2_red`, one row per candidate linkage (see the Output page).
         """
         with np.errstate(all='ignore'):
-            return self._run(hypotheses, chi2_iters, verbose)
+            return self._run(hypotheses, chi2_iters, verbose, progress, progress_interval)
 
-    def _run(self, hypotheses, chi2_iters=100, verbose=False):
+    def _run(self, hypotheses, chi2_iters=100, verbose=False, progress=None, progress_interval=30.0):
         t0 = time.time()
         best = {}
+        hypotheses = list(hypotheses)
+        bar = Progress(len(hypotheses), 'hypotheses', progress, interval=progress_interval, unit='hypotheses')
         for n, (r0, rd0) in enumerate(hypotheses):
             for c in self.link_hypothesis(float(r0), float(rd0)):
                 key = c[0].tobytes()
                 if key not in best or c[7] < best[key][7]:   # scale-free tightness, see merge()
                     best[key] = c
+            bar.update(n + 1, f'{len(best)} candidates')
             if verbose and n % 20 == 0:
-                print(f'hypothesis {n}/{len(hypotheses)}  candidates {len(best)}  {time.time()-t0:.0f}s', flush=True)
+                bar.write(f'hypothesis {n}/{len(hypotheses)}  candidates {len(best)}  {time.time()-t0:.0f}s')
+        bar.close()
         self.stats['t_hyp'] = time.time() - t0
-        return self.finalize(list(best.values()), chi2_iters)
+        return self.finalize(list(best.values()), chi2_iters, progress=progress, progress_interval=progress_interval)
 
     @staticmethod
     def merge(candidate_lists):
@@ -261,20 +268,29 @@ class HelioLinC:
                     best[key] = c
         return list(best.values())
 
-    def finalize(self, cl, chi2_iters=100):
+    def finalize(self, cl, chi2_iters=100, progress=None, progress_interval=30.0, callback=None):
         """Batched chi^2 refinement and ranking of merged candidates.
 
         Args:
             cl: candidates from `merge` (or concatenated `link_hypothesis` output).
             chi2_iters: Levenberg-Marquardt iterations.
+            progress: progress display of the fit on stderr: 'auto', 'bar', 'log' or None/'off'.
+            progress_interval: seconds between lines in 'log' mode.
+            callback: alternatively a function(iteration, iters, n_active) called after every fit iteration.
 
         Returns:
             DataFrame sorted by `chi2_red`.
         """
         with np.errstate(all='ignore'):
-            return self._finalize(cl, chi2_iters)
+            if not cl:
+                return pd.DataFrame()
+            if callback is None and resolve_mode(progress) != 'off':
+                with Progress(chi2_iters, f'chi2 fit ({len(cl)} candidates)', progress, interval=progress_interval,
+                              unit='iterations') as bar:
+                    return self._finalize(cl, chi2_iters, lambda i, n, a: bar.update(i, f'{a} still improving'))
+            return self._finalize(cl, chi2_iters, callback)
 
-    def _finalize(self, cl, chi2_iters):
+    def _finalize(self, cl, chi2_iters, callback=None):
         if not cl:
             return pd.DataFrame()
         t1 = time.time()
@@ -283,7 +299,8 @@ class HelioLinC:
         mem = np.concatenate([c[0] for c in cl])
         S0 = xp.asarray(np.array([c[1] for c in cl]))
         mi = xp.asarray(mem)
-        S, chi, dof = chi2mod.refine(xp, S0, xp.asarray(ci), self.u[mi], self.t[mi], self.o[mi], self.sig[mi], self.tref, iters=chi2_iters)
+        S, chi, dof = chi2mod.refine(xp, S0, xp.asarray(ci), self.u[mi], self.t[mi], self.o[mi], self.sig[mi], self.tref, iters=chi2_iters,
+                                     callback=callback)
         S, chi, dof = self.B.host(S), self.B.host(chi), self.B.host(dof)
         self.stats['t_chi2'] = time.time() - t1
         df = pd.DataFrame(dict(obsIds=[self.obsId[c[0]] for c in cl], n_obs=[len(c[0]) for c in cl],

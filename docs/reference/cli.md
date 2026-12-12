@@ -1,6 +1,6 @@
 # Command line
 
-Installing the package provides the `heliolinc3d-gpu` command with seven subcommands. The help text below is from version 0.2.13.
+Installing the package provides the `heliolinc3d-gpu` command with seven subcommands. The help text below is from version 0.2.14.
 
 ## heliolinc3d-gpu simulate
 
@@ -96,6 +96,8 @@ usage: heliolinc3d-gpu link [-h] [-o OUTPUT] [--r-min R_MIN] [--r-max R_MAX] [--
                             [--window-nights WINDOW_NIGHTS] [--step-nights STEP_NIGHTS]
                             [--merge {union,subset,exact,none}] [--merge-chi2 MERGE_CHI2]
                             [--device {auto,gpu,cpu}] [--workers WORKERS] [-v]
+                            [--progress {auto,bar,log,off}]
+                            [--progress-interval PROGRESS_INTERVAL]
                             detections
 
 positional arguments:
@@ -182,7 +184,13 @@ execution:
                         array backend (default: auto)
   --workers WORKERS     CPU processes: over hypotheses, or over windows when rolling (ignored on
                         GPU) (default: 1)
-  -v, --verbose         progress output
+  -v, --verbose         extra per-window and per-hypothesis lines
+  --progress {auto,bar,log,off}
+                        progress with ETA on stderr: a bar on a terminal (auto), a line every
+                        --progress-interval seconds (log, the auto choice when stderr is a file),
+                        or none (default: auto)
+  --progress-interval PROGRESS_INTERVAL
+                        seconds between progress lines in log mode (default: 30.0)
 ```
 
 ## heliolinc3d-gpu evaluate

@@ -27,7 +27,7 @@ def _residuals(xp, S, ci, t, o, e1, e2, sig, tref):
     return xp.stack([xp.sum(up*e1, axis=1)/sig, xp.sum(up*e2, axis=1)/sig], axis=1)
 
 
-def refine(xp, S0, ci, u, t, o, sig, tref, iters=100, lam0=1e-6, rtol=1e-7):
+def refine(xp, S0, ci, u, t, o, sig, tref, iters=100, lam0=1e-6, rtol=1e-7, callback=None):
     """Levenberg-Marquardt refinement of many candidate orbits at once.
 
     Args:
@@ -37,6 +37,7 @@ def refine(xp, S0, ci, u, t, o, sig, tref, iters=100, lam0=1e-6, rtol=1e-7):
         sig: (m,) astrometric 1-sigma [rad].
         iters: maximum iterations.
         rtol: a cluster stops iterating once an accepted step lowers its chi^2 by less than this fraction.
+        callback: optional function(iteration, iters, n_active) called after every iteration (progress display).
 
     Returns:
         refined states (K, 6), chi2 (K,), dof (K,).
@@ -54,7 +55,7 @@ def refine(xp, S0, ci, u, t, o, sig, tref, iters=100, lam0=1e-6, rtol=1e-7):
     A = xp.zeros((K, 6, 6)); b = xp.zeros((K, 6))
     step = xp.array([1e-7, 1e-7, 1e-7, 1e-9, 1e-9, 1e-9])
     eye = xp.eye(6)[None]
-    for _ in range(iters):
+    for it in range(iters):
         # normal equations only for clusters that moved; a rejected step re-uses them with larger lambda
         rows = xp.nonzero(need[ci])[0]
         if rows.size:
@@ -70,6 +71,8 @@ def refine(xp, S0, ci, u, t, o, sig, tref, iters=100, lam0=1e-6, rtol=1e-7):
             A = xp.where(need[:, None, None], An, A); b = xp.where(need[:, None], bn, b)
         rows = xp.nonzero(act[ci])[0]
         if rows.size == 0:
+            if callback is not None:
+                callback(iters, iters, 0)
             break
         cr = ci[rows]
         D = xp.diagonal(A, axis1=1, axis2=2)
@@ -88,5 +91,7 @@ def refine(xp, S0, ci, u, t, o, sig, tref, iters=100, lam0=1e-6, rtol=1e-7):
         lam = xp.where(good, lam/10, lam*10)
         act = act & ~conv & (lam < 1e12)
         need = good & act
+        if callback is not None:
+            callback(it + 1, iters, int(act.sum()))
     m = bincount(xp, ci, minlength=K)
     return S, chi, 2*m - 6

@@ -42,6 +42,34 @@ The χ² fit then runs once, in the main process.
 heliolinc3d-gpu link det.parquet -o links.parquet --workers 16 --chi2-max 100
 ```
 
+## Following a long run
+
+`link` shows its progress with an estimated time to finish on stderr, so stdout and the result file are not
+affected. On a terminal it is a bar that updates in place:
+
+```text
+hypotheses  42%|##########>              | 76/180 [01:12<01:39] r=2.3 au, rdot=+0.005 au/d; 81234 clusters so far
+```
+
+When stderr goes to a file (`nohup`, batch jobs, `2> link.log`) it prints one line every 30 seconds instead:
+
+```text
+windows: 3.6/40 windows (9%), elapsed 0:21:05, ETA 3:33:10 | window 4/40 nights 60865-60878: hyp 120/180, 412345 tracklets; 5321 linkages so far
+```
+
+The stages are:
+
+| Stage | Counts | Notes |
+| --- | --- | --- |
+| `hypotheses` | hypotheses of one window | with `--workers N`, finished hypotheses from all processes |
+| `chi2 fit` | fit iterations | the ETA is an upper bound: clusters leave as they converge, and the fit stops when none is left ("still improving") |
+| `windows` | rolling windows | in one process (always on a GPU) it also counts hypotheses and fit iterations inside the current window, so the fraction moves within a window; with `--workers N` it counts finished windows |
+| `union refit` | fit iterations | joining overlapping arcs after the windows |
+
+`--progress bar|log|off` forces a style, and `--progress-interval S` sets the seconds between lines in log mode.
+`tail -f link.log` follows a run in the background. In Python, `HelioLinC.run(..., progress='auto')`,
+`HelioLinC.finalize(..., progress=...)` and `rolling(..., progress=...)` do the same; the default there is no output.
+
 ## Knobs that trade completeness for time
 
 | Knob | Effect |
