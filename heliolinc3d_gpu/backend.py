@@ -8,6 +8,13 @@ except Exception:  # no cupy, no driver or no device
     _cp, _HAS_GPU = None, False
 
 
+def bincount(xp, x, weights=None, minlength=0):
+    """`xp.bincount` that also accepts an empty `x` (CuPy's bincount fails on empty input; NumPy returns zeros)."""
+    if x.size == 0:
+        return xp.zeros(minlength, dtype=xp.float64 if weights is not None else xp.int64)
+    return xp.bincount(x, weights=weights, minlength=minlength)
+
+
 class Backend:
     """Array backend used by all per-hypothesis code.
 

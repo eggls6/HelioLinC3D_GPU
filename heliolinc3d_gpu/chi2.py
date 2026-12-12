@@ -2,6 +2,7 @@
 Levenberg-Marquardt on the 6-D state at t_ref, two-body motion with light-time, per-detection
 station positions. Normal equations are accumulated per cluster with bincount. Clusters drop out of the
 computation as soon as they have converged."""
+from .backend import bincount
 from .propagate import propagate
 from .constants import GM, C_AU_DAY
 
@@ -46,7 +47,7 @@ def refine(xp, S0, ci, u, t, o, sig, tref, iters=100, lam0=1e-6, rtol=1e-7):
     e2 = xp.cross(u, e1)
     S = S0.copy()
     r_all = _residuals(xp, S, ci, t, o, e1, e2, sig, tref)
-    chi = xp.bincount(ci, weights=xp.sum(r_all*r_all, axis=1), minlength=K)
+    chi = bincount(xp, ci, weights=xp.sum(r_all*r_all, axis=1), minlength=K)
     lam = xp.full(K, lam0)
     act = xp.isfinite(chi)
     need = act.copy()                                     # clusters whose Jacobian must be (re)built
@@ -64,8 +65,8 @@ def refine(xp, S0, ci, u, t, o, sig, tref, iters=100, lam0=1e-6, rtol=1e-7):
                 J[:, :, p] = (_residuals(xp, Sp, cr, t[rows], o[rows], e1[rows], e2[rows], sig[rows], tref) - r)/step[p]
             JTJ = xp.einsum('mip,miq->mpq', J, J).reshape(rows.size, 36)
             JTr = xp.einsum('mip,mi->mp', J, r)
-            An = xp.stack([xp.bincount(cr, weights=JTJ[:, k], minlength=K) for k in range(36)], axis=1).reshape(K, 6, 6)
-            bn = xp.stack([xp.bincount(cr, weights=JTr[:, k], minlength=K) for k in range(6)], axis=1)
+            An = xp.stack([bincount(xp, cr, weights=JTJ[:, k], minlength=K) for k in range(36)], axis=1).reshape(K, 6, 6)
+            bn = xp.stack([bincount(xp, cr, weights=JTr[:, k], minlength=K) for k in range(6)], axis=1)
             A = xp.where(need[:, None, None], An, A); b = xp.where(need[:, None], bn, b)
         rows = xp.nonzero(act[ci])[0]
         if rows.size == 0:
@@ -78,7 +79,7 @@ def refine(xp, S0, ci, u, t, o, sig, tref, iters=100, lam0=1e-6, rtol=1e-7):
         dS = xp.where(xp.isfinite(dS) & act[:, None], dS, 0.0)
         Sn = S + dS
         rn = _residuals(xp, Sn, cr, t[rows], o[rows], e1[rows], e2[rows], sig[rows], tref)
-        chin = xp.bincount(cr, weights=xp.sum(rn*rn, axis=1), minlength=K)
+        chin = bincount(xp, cr, weights=xp.sum(rn*rn, axis=1), minlength=K)
         good = act & xp.isfinite(chin) & (chin < chi)
         conv = good & (chi - chin < rtol*chi)
         S = xp.where(good[:, None], Sn, S)
@@ -87,5 +88,5 @@ def refine(xp, S0, ci, u, t, o, sig, tref, iters=100, lam0=1e-6, rtol=1e-7):
         lam = xp.where(good, lam/10, lam*10)
         act = act & ~conv & (lam < 1e12)
         need = good & act
-    m = xp.bincount(ci, minlength=K)
+    m = bincount(xp, ci, minlength=K)
     return S, chi, 2*m - 6

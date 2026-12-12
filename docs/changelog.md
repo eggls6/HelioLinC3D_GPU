@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.12 (2026-12)
+
+- **GPU fix**: CuPy's `bincount` fails on an empty array ("zero-size array to reduction operation
+  CUPY_CUB_MAX"), where NumPy returns zeros. DBSCAN hit this when a (sub-)cluster had no neighbour pairs, for
+  example while splitting clusters. All `bincount` calls now go through `backend.bincount`, which handles empty
+  input. The early-exit test in `propagate` no longer takes `max` of an empty array.
+- The CuPy stand-in in the tests now also rejects `bincount` on empty input and `max`, `min`, `argmax`,
+  `argmin`, `median`, `nanmin`, `nanmax` of empty arrays. New tests cover 0, 1, 2 and 5 isolated points,
+  empty clusters, χ² fits and statistics with no members, a hypothesis that yields no arrows, and rolling
+  windows that fall into a gap without detections.
+
 ## 0.2.11 (2026-12)
 
 - **GPU fix**: neighbour search no longer calls `repeat` with an array of counts, which CuPy rejects

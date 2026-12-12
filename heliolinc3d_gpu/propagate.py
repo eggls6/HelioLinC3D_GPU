@@ -40,7 +40,7 @@ def propagate(xp, x, v, dt, mu=GM, iters=12, tol=1e-13):
         den = dF + xp.sign(dF)*xp.sqrt(xp.abs((n - 1)**2*dF*dF - n*(n - 1)*F*d2F))
         step = n*F/den
         chi = chi - step
-        if it >= 2 and float(xp.max(xp.abs(step))) < tol:
+        if it >= 2 and (step.size == 0 or float(xp.max(xp.abs(step))) < tol):   # CuPy max fails on empty
             break
     z = alpha*chi*chi
     C, S = _stumpff(xp, z)

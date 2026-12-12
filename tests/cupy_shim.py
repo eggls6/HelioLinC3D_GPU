@@ -5,6 +5,8 @@
 - implicit conversion to NumPy fails (`np.asarray(a)`, NumPy functions, SciPy, pandas), as in CuPy; use `.get()`,
 - arithmetic, indexing and xp functions refuse plain (non-scalar) NumPy arrays mixed with device arrays,
 - `xp.repeat` refuses an array of repeat counts (CuPy accepts only an int or a list),
+- `xp.bincount` refuses empty input, and `max`/`min`/`argmax`/`argmin`/`median`/`nanmin`/`nanmax` refuse
+  empty arrays (CuPy's reductions have no identity),
 - `int()`, `float()`, `bool()` and `len()` work (they synchronise in CuPy).
 
 `shim` is the `xp` module; `cupyx` provides `scatter_min`. `make_backend()` returns a `Backend` that uses them.
@@ -89,6 +91,8 @@ class ShimArray:
         attr = getattr(self.a, name)
         if callable(attr):
             def method(*args, **kw):
+                if name in _EMPTY_FAILS and self.a.size == 0:
+                    raise ValueError(f'zero-size array to reduction operation {name} which has no identity (CuPy)')
                 if name == 'repeat' and _is_array(args[0] if args else kw.get('repeats')):
                     raise ValueError('cupy.ndaray cannot be specified as `repeats` argument.')
                 return _wrap(attr(*_unwrap(args), **_unwrap(kw)))
@@ -148,6 +152,10 @@ for _m in ('__neg__', '__pos__', '__abs__', '__invert__'):
 ShimArray.__hash__ = None
 
 
+_EMPTY_FAILS = {'bincount', 'max', 'min', 'amax', 'amin', 'argmax', 'argmin', 'median', 'nanmin', 'nanmax',
+                'nanargmin', 'nanargmax', 'ptp'}
+
+
 def _func(f, name):
     def g(*args, **kw):
         if name in ('asarray', 'array', 'ascontiguousarray'):          # explicit host -> device copies
@@ -160,6 +168,8 @@ def _func(f, name):
                 raise ValueError('cupy.ndaray cannot be specified as `repeats` argument.')
         if name == 'asnumpy':
             return args[0].get() if isinstance(args[0], ShimArray) else np.asarray(args[0])
+        if name in _EMPTY_FAILS and isinstance(args[0], ShimArray) and args[0].size == 0:
+            raise ValueError(f'zero-size array to reduction operation {name} which has no identity (CuPy)')
         return _wrap(f(*_unwrap(args), **_unwrap(kw)))
     return g
 

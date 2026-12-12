@@ -19,6 +19,27 @@ def test_shim_is_strict():
     with pytest.raises(TypeError):
         a + np.arange(5)
     assert isinstance(a + 1, ShimArray) and int(a.sum()) == 10
+    e = shim.zeros(0, dtype=shim.int64)
+    for f in (lambda: shim.bincount(e, minlength=3), lambda: e.max(), lambda: shim.median(e)):
+        with pytest.raises(ValueError):
+            f()
+
+
+@pytest.mark.parametrize('n', [0, 1, 2, 5])
+def test_empty_and_isolated_points(monkeypatch, n):
+    """No neighbour pairs at all (the crash in cupy.bincount on real hardware)."""
+    from heliolinc3d_gpu import chi2, stats
+    B = make_backend(monkeypatch)
+    X = np.arange(n*6, dtype=float).reshape(n, 6)*10            # far apart: no pairs
+    assert (B.host(cluster.dbscan(B, shim.asarray(X), 0.05, 3)) == -1).all()
+    assert (B.host(cluster.dbscan(B, shim.asarray(X), 0.05, 1)) == np.arange(n)).all()
+    i = shim.zeros(0, dtype=shim.int64)
+    assert B.host(cluster.edge_components(shim, n, i, i)).tolist() == list(range(n))
+    m, v, c = stats.trimmed_mean_var(shim, shim.zeros((0, 6)), i, 0)
+    assert m.shape == (0, 6) and c.shape == (0,)
+    S, c2, dof = chi2.refine(shim, shim.zeros((0, 6)), i, shim.zeros((0, 3)), shim.zeros(0), shim.zeros((0, 3)),
+                             shim.zeros(0), 0.0)
+    assert S.shape == (0, 6)
 
 
 def test_dbscan_and_components(monkeypatch):
@@ -36,6 +57,8 @@ def survey():
 
 
 def _key(df):
+    if not len(df):
+        return []
     return sorted((tuple(sorted(map(int, o))), round(float(c), 6)) for o, c in zip(df.obsIds, df.chi2_red))
 
 
@@ -86,3 +109,18 @@ def test_reattach_on_gpu_path(monkeypatch, survey):
     res = purify.reattach(df, survey, mask, 1.0, backend=make_backend(monkeypatch))
     assert ref.n_obs.sum() > df.n_obs.sum()                 # something was re-attached
     assert _key(res) == _key(ref)
+
+
+def test_empty_hypotheses_and_windows(monkeypatch, survey):
+    """Hypotheses without arrows or clusters, and rolling windows without detections."""
+    from heliolinc3d_gpu.rolling import rolling
+    B = make_backend(monkeypatch)
+    L = HelioLinC(survey, backend=B)
+    assert L.link_hypothesis(60.0, 0.0) == []                  # beyond every object: few or no arrows
+    assert L.link_hypothesis(2.5, 0.0) is not None
+    n0 = survey.night.min()
+    gap = survey[(survey.night < n0 + 2) | (survey.night > n0 + 3)]   # windows inside the gap are empty
+    hyps = hypothesis_grid(1.8, 3.6, 3, 0.006, 3)
+    ref = rolling(gap, 2, 1, hyps, backend=Backend(False), min_nights=2, min_samples=2)
+    res = rolling(gap, 2, 1, hyps, backend=B, min_nights=2, min_samples=2)
+    assert len(ref) > 0 and _key(res) == _key(ref)

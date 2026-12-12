@@ -1,5 +1,6 @@
 """Fixed-radius DBSCAN on a uniform grid hash. Pure array ops (sort, searchsorted, repeat, connected
 components), so the same code runs on NumPy/SciPy and CuPy/cupyx."""
+from .backend import bincount
 import numpy as np
 
 
@@ -130,7 +131,7 @@ def dbscan(backend, X, eps, min_samples=3):
     if n == 0:
         return labels
     i, j = neighbour_pairs(xp, X, eps)
-    deg = xp.bincount(i, minlength=n) + xp.bincount(j, minlength=n) + 1
+    deg = bincount(xp, i, minlength=n) + bincount(xp, j, minlength=n) + 1
     core = deg >= min_samples
     if not bool(core.any()):
         return labels
