@@ -108,6 +108,12 @@ def _as_int(s):
     return s                                                            # not exact integers: keep as given
 
 
+def _blank_to_na(s):
+    """Text column with empty strings and 'nan'/'None' as missing (CSV and parquet writers differ here)."""
+    t = s.astype('string').str.strip()
+    return t.mask(t.isin(('', 'nan', 'NaN', 'None', '<NA>')))
+
+
 def _true(s):
     """Boolean mask of a flag column that may hold NaN or strings; NaN counts as not set."""
     if s.dtype == bool:
@@ -203,13 +209,13 @@ def convert(df, *, id_column='auto', min_snr=None, min_reliability=None, drop_ne
         if 'processing' in d:   # bare ids get their data product, e.g. RFL-DS -> LSST-RFL-DS-<id>
             bare = ~sub.str.startswith('LSST-') & sub.str.fullmatch(r'\d+') & d.processing.notna()
             sub = sub.where(~bare, 'LSST-' + d.processing.astype(str) + '-' + sub)
-        out['obsSubID'] = sub.values
+        out['obsSubID'] = _blank_to_na(sub).values
     elif 'diaSourceId' in d and product:
         dsi = _as_int(d.diaSourceId)
         if dsi.dtype.kind in 'iu' or str(dsi.dtype) == 'Int64':
             out['obsSubID'] = [f'LSST-{product}-{v}' if v is not pd.NA else '' for v in dsi]
     if 'designation' in d:
-        out['obj'] = d.designation.astype(str).values
+        out['obj'] = _blank_to_na(d.designation).values
     elif 'ssObjectId' in d and id_column != 'ssObjectId':
         out['obj'] = _as_int(d.ssObjectId).values
     for c in keep:
@@ -220,24 +226,67 @@ def convert(df, *, id_column='auto', min_snr=None, min_reliability=None, drop_ne
 
 # ---------------------------------------------------------------------------------------------- io
 
+PARQUET_EXT = ('.parquet', '.pq', '.parq')
+
+
+def is_parquet(path):
+    """True for a parquet file (by extension or magic bytes) or a directory holding a parquet dataset."""
+    import os
+    path = str(path)
+    if os.path.isdir(path):
+        for root, _, files in os.walk(path):
+            if any(f.endswith(PARQUET_EXT) or (not f.startswith(('.', '_')) and _magic(os.path.join(root, f)))
+                   for f in files):
+                return True
+        return False
+    if path.endswith(PARQUET_EXT):
+        return True
+    return os.path.isfile(path) and _magic(path)
+
+
+def _magic(path):
+    try:
+        with open(path, 'rb') as f:
+            return f.read(4) == b'PAR1'
+    except OSError:
+        return False
+
+
+def _canonical(names, want):
+    """Map column names to the PPDB spelling in `want`, ignoring case (TAP and SQL exports often lower-case)."""
+    lower = {w.lower(): w for w in want}
+    return {n: lower[n.lower()] for n in names if n.lower() in lower}
+
+
 def iter_tables(paths, chunksize=1_000_000, extra_columns=()):
-    """Yield DataFrames from PPDB .csv(.gz) or .parquet files, in chunks, reading only the needed columns."""
+    """Yield DataFrames from PPDB tables in chunks, reading only the needed columns.
+
+    Each path can be a CSV file (.csv, .csv.gz, ...), a parquet file, or a directory holding a parquet dataset
+    (for example hive-partitioned `detector=12/part-0.parquet`; partition columns are read too). Column names are
+    matched without regard to case and renamed to the PPDB spelling.
+    """
     want = _NEEDED | set(extra_columns)
     for p in paths:
-        if p.endswith(('.parquet', '.pq')):
-            import pyarrow.parquet as pq
-            f = pq.ParquetFile(p)
-            cols = [c for c in f.schema_arrow.names if c in want]
-            for b in f.iter_batches(batch_size=chunksize, columns=cols):
-                yield b.to_pandas()
+        p = str(p)
+        if is_parquet(p):
+            import pyarrow.dataset as ds
+            dset = ds.dataset(p, format='parquet', partitioning='hive' if __import__('os').path.isdir(p) else None)
+            ren = _canonical(dset.schema.names, want)
+            for b in dset.to_batches(columns=list(ren), batch_size=chunksize):
+                if b.num_rows:
+                    yield b.to_pandas().rename(columns=ren)
         else:
             # 18-19 digit ids are read as text, so a float parse cannot silently round them
-            yield from pd.read_csv(p, usecols=lambda c: c in want, chunksize=chunksize, low_memory=False,
-                                   dtype={c: str for c in _ID_COLUMNS})
+            head = pd.read_csv(p, nrows=0).columns
+            ren = _canonical(head, want)
+            ids = {c for c in ren if ren[c] in _ID_COLUMNS}
+            for ch in pd.read_csv(p, usecols=list(ren), chunksize=chunksize, low_memory=False,
+                                  dtype=dict.fromkeys(ids, str)):
+                yield ch.rename(columns=ren)
 
 
 def write_table(df, path):
-    if path.endswith(('.parquet', '.pq')):
+    if str(path).endswith(PARQUET_EXT):
         df.to_parquet(path, index=False)
     else:
         df.to_csv(path, index=False)
@@ -316,7 +365,7 @@ def attach_truth(det, truth_paths, radius_arcsec=1.0, chunksize=1_000_000, verbo
 # --------------------------------------------------------------------------------------------- cli
 
 def add_arguments(p):
-    p.add_argument('inputs', nargs='+', help='PPDB .csv, .csv.gz or .parquet files (globs allowed)')
+    p.add_argument('inputs', nargs='+', help='PPDB tables: CSV (.csv, .csv.gz) or parquet files, or parquet dataset directories (globs allowed)')
     p.add_argument('-o', '--output', default='detections.parquet', help='output .parquet or .csv')
     p.add_argument('--id-column', default='auto', help='column used as obsId; auto: obsid if present, else diaSourceId')
     p.add_argument('--min-snr', type=float, default=None, help='drop detections with snr below this; no cut if unset')

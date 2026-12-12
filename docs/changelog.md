@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.9 (2026-12)
+
+Parquet support across the PPDB tools.
+
+- `ppdb` and `ppdb --truth` read **parquet datasets**: a directory of parquet files (with hive partitions such as
+  `detector=12/` turned back into columns), files without an extension (by magic bytes), `.parq`, and any mixture
+  with CSV files and globs. Parquet is streamed in batches of `--chunksize` rows with column projection.
+- Column names are matched without regard to case, in CSV and parquet (`diasourceid`, `midpointmjdtai`).
+- Empty strings and `nan` in `designation` and `obssubid` count as missing, so CSV and parquet inputs give
+  identical `obj` and `obsSubID` columns.
+- Every command that reads detections or results (`link`, `evaluate`, `difi`, `sarc`, `ades`) accepts parquet
+  files and dataset directories.
+- `difi -o PREFIX --format parquet` writes `PREFIX_objects.parquet` and `PREFIX_linkages.parquet`.
+- `sarc -o report.parquet` stores `submit_obsIds` and `confirm_obsIds` as lists (space-separated in CSV, as
+  before). The report is written before the summary is printed.
+- ADES: missing `obsSubID` values are written blank.
+
 ## 0.2.8 (2026-12)
 
 Purity and deep-drilling changes from linking a 200,000-row Rubin PPDB Solar System excerpt. That data is

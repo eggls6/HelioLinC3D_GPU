@@ -87,7 +87,8 @@ def ades_rows(det, linkages, ids_column='submit_obsIds', prefix='HL', start=0):
         'rmsMag': [_fmt(x, 4) if np.isfinite(y) else '' for x, y in zip(np.hypot(mag_err, FLOOR_MAG), mag)],
         'band': [BANDS.get(str(b), '') for b in (d.band.values if 'band' in d else [''] * len(d))],
         'photCat': 'LSST2502',
-        'obsSubID': d.obsSubID.astype(str).replace('nan', '').values if 'obsSubID' in d else '',
+        'obsSubID': (d.obsSubID.astype('string').fillna('').replace({'nan': '', '<NA>': ''}).values
+                     if 'obsSubID' in d else ''),
     })
     out.loc[out.mag == '', ['band', 'photCat', 'rmsMag']] = ''
     return out.sort_values(['trkSub', 'obsTime'], kind='stable').reset_index(drop=True)

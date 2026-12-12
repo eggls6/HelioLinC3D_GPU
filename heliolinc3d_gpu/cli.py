@@ -15,8 +15,9 @@ from . import purify
 # ------------------------------------------------------------------------------------------------- io
 
 def read_table(path):
-    """Read detections or results from .csv, .csv.gz, .parquet or .pkl."""
-    if path.endswith(('.parquet', '.pq')):
+    """Read detections or results from .csv, .csv.gz, .pkl, or parquet (a file, or a directory dataset)."""
+    from .ppdb import is_parquet
+    if is_parquet(path):
         return pd.read_parquet(path)
     if path.endswith(('.pkl', '.pickle')):
         return pd.read_pickle(path)
@@ -24,13 +25,20 @@ def read_table(path):
 
 
 def write_result(df, path):
-    """Write a linking result. In CSV the obsIds column is a space-separated list."""
+    """Write a linking result. Id-list columns (`obsIds`, `submit_obsIds`, ...) become lists of strings in parquet
+    and space-separated strings in CSV."""
+    from .ppdb import PARQUET_EXT
     if path.endswith(('.pkl', '.pickle')):
         df.to_pickle(path)
-    elif path.endswith(('.parquet', '.pq')):
-        d = df.copy(); d['obsIds'] = [list(map(str, o)) for o in d.obsIds]; d.to_parquet(path)
+        return
+    d = df.copy()
+    pq = path.endswith(PARQUET_EXT)
+    for c in [c for c in d.columns if c.endswith('obsIds')]:
+        d[c] = [list(map(str, o)) if pq else ' '.join(map(str, o)) for o in d[c]]
+    if pq:
+        d.to_parquet(path, index=False)
     else:
-        d = df.copy(); d['obsIds'] = [' '.join(map(str, o)) for o in d.obsIds]; d.to_csv(path, index=False)
+        d.to_csv(path, index=False)
 
 
 def read_result(path, id_dtype=None):
@@ -182,11 +190,12 @@ def cmd_difi(a):
         f = fi.per_object(f, L)
     print(fi.summarize(f, L, a.chi2_cuts if L is not None else ()).to_string(index=False))
     if a.output:
-        f.to_csv(f'{a.output}_objects.csv', index=False)
-        msg = f'wrote {a.output}_objects.csv'
+        ext = '.' + a.format
+        (f.to_parquet if a.format == 'parquet' else f.to_csv)(f'{a.output}_objects{ext}', index=False)
+        msg = f'wrote {a.output}_objects{ext}'
         if L is not None:
-            write_result(L, f'{a.output}_linkages.csv')
-            msg += f' and {a.output}_linkages.csv'
+            write_result(L, f'{a.output}_linkages{ext}')
+            msg += f' and {a.output}_linkages{ext}'
         print(msg)
 
 def _sarc_checked(a):
@@ -201,7 +210,8 @@ def _sarc_checked(a):
 
 
 def cmd_sarc(a):
-    det, chk = _sarc_checked(a)
+    _, chk = _sarc_checked(a)
+    write_result(chk, a.output)       # before printing, so a closed pipe cannot lose the report
     n = len(chk)
     print(f'{n} linkages checked; {int(chk.sarc_ok.sum()) if n else 0} pass the Rubin SARC / MPC ITF criteria, '
           f'{int(chk.sarc_unique.sum()) if n else 0} of them without shared detections')
@@ -210,10 +220,6 @@ def cmd_sarc(a):
             print(chk[chk.sarc_ok].sarc_rule.value_counts().rename('passing, by rule').to_string())
         top = chk[~chk.sarc_ok].sarc_reason.str.replace(r'[-\d.]+', '#', regex=True).value_counts().head(8)
         print(top.rename('failing, by reason').to_string())
-    d = chk.copy()
-    for c in ('submit_obsIds', 'confirm_obsIds'):
-        d[c] = [' '.join(map(str, o)) for o in d[c]]
-    write_result(d, a.output)
     print(f'wrote {a.output}')
 
 
@@ -329,7 +335,8 @@ def build_parser():
                        formatter_class=_Fmt)
     d.add_argument('detections', help='detections with truth column obj')
     d.add_argument('result', nargs='?', default=None, help='output of heliolinc3d-gpu link; findability only if omitted')
-    d.add_argument('-o', '--output', default=None, help='prefix for <prefix>_objects.csv and <prefix>_linkages.csv')
+    d.add_argument('-o', '--output', default=None, help='prefix for <prefix>_objects.<fmt> and <prefix>_linkages.<fmt>')
+    d.add_argument('--format', choices=('csv', 'parquet'), default='csv', help='file format of the -o tables')
     g = d.add_argument_group('findability')
     g.add_argument('--metric', choices=('tracklets', 'singletons', 'sarc'), default='tracklets',
                    help='tracklets: tracklets on min-nights nights; singletons: min-obs detections on min-nights '

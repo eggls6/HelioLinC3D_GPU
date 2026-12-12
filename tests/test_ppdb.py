@@ -52,3 +52,29 @@ def test_obssubid_and_truth(tmp_path):
                   'dec': [-14.79039, 0.0], 'designation': ['2026 AB1', '2026 XY9']}).to_csv(truth, index=False)
     lab = ppdb.attach_truth(det, [str(truth)], verbose=False)
     assert lab.obj.iloc[0] == '2026 AB1' and lab.obj.iloc[1] is None
+
+
+def test_parquet_inputs(tmp_path):
+    pa = pytest.importorskip('pyarrow')
+    import pyarrow.parquet as pq
+    df = pd.read_csv(io.StringIO(CSV), dtype={'diaSourceId': 'int64', 'visit': 'int64'})
+    ref = ppdb.convert(pd.read_csv(io.StringIO(CSV), dtype={'diaSourceId': str, 'visit': str}))
+    # single file, file without extension (magic bytes), lower-case column names
+    df.to_parquet(tmp_path / 'a.parquet', index=False)
+    df.to_parquet(tmp_path / 'part-0', index=False)
+    df.rename(columns=str.lower).to_parquet(tmp_path / 'lower.parquet', index=False)
+    # hive-partitioned dataset: the partition column (visit) comes back from the directory names
+    pq.write_to_dataset(pa.Table.from_pandas(df, preserve_index=False), str(tmp_path / 'ds'), partition_cols=['visit'])
+    for p in ('a.parquet', 'part-0', 'lower.parquet', 'ds'):
+        assert ppdb.is_parquet(str(tmp_path / p))
+        det = ppdb.convert_files([str(tmp_path / p)], str(tmp_path / 'out.parquet'), verbose=False)
+        assert sorted(det.obsId) == sorted(ref.obsId) and det.obsId.dtype == np.int64, p
+        assert sorted(det.visit.astype(np.int64)) == sorted(ref.visit.astype(np.int64)), p
+    assert not ppdb.is_parquet(io.StringIO(CSV).getvalue()[:10])
+
+
+def test_lowercase_csv(tmp_path):
+    p = tmp_path / 'lower.csv'
+    p.write_text(CSV.replace('diaSourceId', 'diasourceid').replace('midpointMjdTai', 'midpointmjdtai'))
+    det = ppdb.convert_files([str(p)], str(tmp_path / 'out.csv'), verbose=False)
+    assert det.obsId.tolist() == [171193965953417301, 171193965953417399]

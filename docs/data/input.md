@@ -36,7 +36,7 @@ obsId,obj,time,RA,DEC,night,station,x_obs,y_obs,z_obs,sigma_arcsec
 | Extension | Reader | Notes |
 | --- | --- | --- |
 | `.csv`, `.csv.gz` | `pandas.read_csv` | Header row required, comma-separated. |
-| `.parquet`, `.pq` | `pandas.read_parquet` | Needs `pyarrow`. Fastest for large windows, and keeps types. |
+| `.parquet`, `.pq`, `.parq`, or a directory | `pandas.read_parquet` | Needs `pyarrow`. Fastest for large windows, and keeps types. A directory is read as one parquet dataset. Files without an extension are recognised by their magic bytes. |
 | `.pkl`, `.pickle` | `pandas.read_pickle` | A pickled DataFrame. |
 
 In Python, pass any pandas DataFrame with these columns to `HelioLinC`.

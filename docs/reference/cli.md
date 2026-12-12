@@ -1,6 +1,6 @@
 # Command line
 
-Installing the package provides the `heliolinc3d-gpu` command with seven subcommands. The help text below is from version 0.2.8.
+Installing the package provides the `heliolinc3d-gpu` command with seven subcommands. The help text below is from version 0.2.9.
 
 ## heliolinc3d-gpu simulate
 
@@ -40,7 +40,8 @@ usage: heliolinc3d-gpu ppdb [-h] [-o OUTPUT] [--id-column ID_COLUMN] [--min-snr 
                             inputs [inputs ...]
 
 positional arguments:
-  inputs                PPDB .csv, .csv.gz or .parquet files (globs allowed)
+  inputs                PPDB tables: CSV (.csv, .csv.gz) or parquet files, or parquet dataset
+                        directories (globs allowed)
 
 options:
   -h, --help            show this help message and exit
@@ -204,8 +205,9 @@ options:
 Findable objects, completeness and purity. See [Findability and scoring](../guide/findability.md).
 
 ```text
-usage: heliolinc3d-gpu difi [-h] [-o OUTPUT] [--metric {tracklets,singletons,sarc}]
-                            [--min-nights MIN_NIGHTS] [--tracklet-min-obs TRACKLET_MIN_OBS]
+usage: heliolinc3d-gpu difi [-h] [-o OUTPUT] [--format {csv,parquet}]
+                            [--metric {tracklets,singletons,sarc}] [--min-nights MIN_NIGHTS]
+                            [--tracklet-min-obs TRACKLET_MIN_OBS]
                             [--max-obs-separation MAX_OBS_SEPARATION]
                             [--min-angular-sep MIN_ANGULAR_SEP] [--min-obs MIN_OBS]
                             [--min-nightly-obs MIN_NIGHTLY_OBS] [--window-nights WINDOW_NIGHTS]
@@ -219,7 +221,9 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  -o, --output OUTPUT   prefix for <prefix>_objects.csv and <prefix>_linkages.csv
+  -o, --output OUTPUT   prefix for <prefix>_objects.<fmt> and <prefix>_linkages.<fmt>
+  --format {csv,parquet}
+                        file format of the -o tables (default: csv)
 
 findability:
   --metric {tracklets,singletons,sarc}

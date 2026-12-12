@@ -84,12 +84,13 @@ def test_sarc_check_and_ades(linked, tmp_path):
     objs = [set(lab.loc[list(i)]) for i in chk.submit_obsIds[chk.sarc_unique]]
     assert all(len(o) == 1 for o in objs) and len(set().union(*objs)) == len(objs)   # pure, one per object
     det = det.assign(raErr=0.05/3600, decErr=0.04/3600, ra_dec_Cov=0.0, psfMag=21.5, psfMagErr=0.1, band='r',
-                     obsSubID=[f'LSST-AP-DS-{i}' for i in det.obsId])
+                     obsSubID=pd.array([f'LSST-AP-DS-{i}' if i % 7 else None for i in det.obsId], dtype='string'))
     rows = ades.write_ades(tmp_path / 'x.psv', det, chk[chk.sarc_unique], 'A. Astronomer', 'Example U.',
                            prefix='QQ', start=35)
     text = (tmp_path / 'x.psv').read_text().splitlines()
     assert text[0] == '# version=2022' and '! mpcCode X05' in text
     assert rows.trkSub.iloc[0] == 'QQ00000Z' and all(len(t) == 8 for t in rows.trkSub)
+    assert '<NA>' not in set(rows.obsSubID) and '' in set(rows.obsSubID)
     assert rows.band.iloc[0] == 'Lr' and rows.rmsRA.iloc[0] == f'{np.hypot(0.05, 0.01):.4f}'
     assert rows.obsTime.str.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z').all()
     assert text[text.index(next(t for t in text if t.startswith('trkSub'))) + 1].count('|') == 14
