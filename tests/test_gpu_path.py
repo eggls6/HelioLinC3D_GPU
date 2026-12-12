@@ -19,6 +19,13 @@ def test_shim_is_strict():
     with pytest.raises(TypeError):
         a + np.arange(5)
     assert isinstance(a + 1, ShimArray) and int(a.sum()) == 10
+    for bad in (3, np.int64(3), 2.5):              # CuPy 13: v must be a device array
+        with pytest.raises(NotImplementedError):
+            shim.searchsorted(a, bad)
+    assert int(shim.searchsorted(a, shim.asarray([3]))[0]) == 3
+    for f in (lambda: shim.where(True, a, 0), lambda: shim.sum(3)):
+        with pytest.raises(NotImplementedError):
+            f()
     e = shim.zeros(0, dtype=shim.int64)
     for f in (lambda: shim.bincount(e, minlength=3), lambda: e.max(), lambda: shim.median(e)):
         with pytest.raises(ValueError):
@@ -49,6 +56,31 @@ def test_dbscan_and_components(monkeypatch):
     ref = cluster.dbscan(Backend(False), X, 0.05, 3)
     lab = cluster.dbscan(B, shim.asarray(X), 0.05, 3)
     assert (B.host(lab) == ref).all()
+
+
+@pytest.mark.parametrize('chunk', [1, 7, 50, 2_000_000])
+def test_neighbour_pairs_chunked(monkeypatch, chunk):
+    """Small chunks force the chunk-boundary search (CuPy 13 searchsorted with scalar v crashed here)."""
+    make_backend(monkeypatch)
+    rng = np.random.default_rng(3)
+    X = np.concatenate([rng.normal(0, 0.02, (150, 6)), rng.uniform(-1, 1, (100, 6))])
+    ri, rj = cluster.neighbour_pairs(np, X, 0.05)
+    ref = sorted(zip(ri.tolist(), rj.tolist()))
+    assert len(ref) > 100
+    i, j = cluster.neighbour_pairs(shim, shim.asarray(X), 0.05, chunk=chunk)
+    assert sorted(zip(i.get().tolist(), j.get().tolist())) == ref
+    ci, cj = cluster.neighbour_pairs(np, X, 0.05, chunk=chunk)
+    assert sorted(zip(ci.tolist(), cj.tolist())) == ref
+
+
+def test_dbscan_small_chunks_gpu_path(monkeypatch):
+    B = make_backend(monkeypatch)
+    rng = np.random.default_rng(4)
+    X = np.concatenate([rng.normal(0, 0.01, (200, 6)), rng.uniform(-5, 5, (50, 6))])
+    ref = cluster.dbscan(Backend(False), X, 0.05, 3)
+    real = cluster.neighbour_pairs
+    monkeypatch.setattr(cluster, 'neighbour_pairs', lambda xp, X, eps, **kw: real(xp, X, eps, chunk=97))
+    assert (B.host(cluster.dbscan(B, shim.asarray(X), 0.05, 3)) == ref).all()
 
 
 @pytest.fixture(scope='module')

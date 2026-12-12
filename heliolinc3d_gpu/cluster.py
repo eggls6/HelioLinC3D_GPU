@@ -53,7 +53,11 @@ def neighbour_pairs(xp, X, eps, chunk=2_000_000, max_pairs=30_000_000):
         if total == 0:
             continue
         nchunks = max(1, -(-total//chunk))
-        bounds = [0] + [int(xp.searchsorted(cum, k*chunk)) for k in range(1, nchunks)] + [n]
+        bounds = [0, n]
+        if nchunks > 1:
+            # CuPy 13 searchsorted only takes an ndarray for v (no Python or NumPy scalars)
+            cuts = xp.asarray(np.arange(1, nchunks, dtype=np.int64)*chunk, dtype=cum.dtype)
+            bounds = [0] + [int(v) for v in np.asarray(_host(xp, xp.searchsorted(cum, cuts)))] + [n]
         for s, e in zip(bounds[:-1], bounds[1:]):
             if e <= s:
                 continue

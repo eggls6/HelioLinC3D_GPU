@@ -7,6 +7,10 @@
 - `xp.repeat` refuses an array of repeat counts (CuPy accepts only an int or a list),
 - `xp.bincount` refuses empty input, and `max`/`min`/`argmax`/`argmin`/`median`/`nanmin`/`nanmax` refuse
   empty arrays (CuPy's reductions have no identity),
+- non-elementwise functions take device arrays only where CuPy 13 does: e.g. `searchsorted(a, v)` needs both `a`
+  and `v` as device arrays (no Python or NumPy scalars), `bincount`, `median`, `unique`, `lexsort`, `cumsum`,
+  `broadcast_to`, `where` (condition), `sum`/`max`/`min`, `stack`/`concatenate` elements, `einsum` operands, `linalg.solve`; elementwise ufuncs accept
+  Python and NumPy scalars,
 - `int()`, `float()`, `bool()` and `len()` work (they synchronise in CuPy).
 
 `shim` is the `xp` module; `cupyx` provides `scatter_min`. `make_backend()` returns a `Backend` that uses them.
@@ -152,6 +156,14 @@ for _m in ('__neg__', '__pos__', '__abs__', '__invert__'):
 ShimArray.__hash__ = None
 
 
+# number of leading positional arguments that CuPy 13 requires to be cupy.ndarray (None: all of them)
+_ARRAY_ARGS = {'searchsorted': 2, 'bincount': 1, 'broadcast_to': 1, 'median': 1, 'nanmin': 1, 'nanmax': 1,
+               'cumsum': 1, 'unique': 1, 'lexsort': 1, 'nonzero': 1, 'argsort': 1, 'sort': 1, 'diagonal': 1,
+               'cross': 2, 'solve': 2, 'take': 1, 'flatnonzero': 1, 'count_nonzero': 1, 'isin': 2,
+               'argmax': 1, 'argmin': 1, 'any': 1, 'all': 1, 'mean': 1, 'std': 1, 'var': 1, 'diff': 1,
+               'where': 1, 'sum': 1, 'prod': 1, 'max': 1, 'min': 1, 'amax': 1, 'amin': 1, 'zeros_like': 1,
+               'ones_like': 1, 'empty_like': 1, 'full_like': 1, 'transpose': 1, 'reshape': 1, 'ravel': 1}
+_SEQ_ARGS = {'stack', 'concatenate', 'vstack', 'hstack', 'column_stack'}
 _EMPTY_FAILS = {'bincount', 'max', 'min', 'amax', 'amin', 'argmax', 'argmin', 'median', 'nanmin', 'nanmax',
                 'nanargmin', 'nanargmax', 'ptp'}
 
@@ -168,6 +180,17 @@ def _func(f, name):
                 raise ValueError('cupy.ndaray cannot be specified as `repeats` argument.')
         if name == 'asnumpy':
             return args[0].get() if isinstance(args[0], ShimArray) else np.asarray(args[0])
+        k = _ARRAY_ARGS.get(name)
+        if k:
+            for x in args[:k]:
+                if not isinstance(x, ShimArray):
+                    raise NotImplementedError(f'cupy.{name}: only cupy.ndarray is supported here, got {type(x)}')
+            if name == 'bincount' and kw.get('weights') is not None and not isinstance(kw['weights'], ShimArray):
+                raise NotImplementedError('cupy.bincount: weights must be a cupy.ndarray')
+        if name in _SEQ_ARGS and not all(isinstance(x, ShimArray) for x in args[0]):
+            raise TypeError(f'cupy.{name}: only cupy.ndarray elements are supported')
+        if name == 'einsum' and not all(isinstance(x, ShimArray) for x in args[1:]):
+            raise TypeError('cupy.einsum: operands must be cupy.ndarray')
         if name in _EMPTY_FAILS and isinstance(args[0], ShimArray) and args[0].size == 0:
             raise ValueError(f'zero-size array to reduction operation {name} which has no identity (CuPy)')
         return _wrap(f(*_unwrap(args), **_unwrap(kw)))

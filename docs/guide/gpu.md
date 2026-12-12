@@ -23,8 +23,10 @@ heliolinc3d-gpu link det.csv --device gpu      # or auto (default) / cpu
 !!! warning "Status"
     The GPU path uses the same code as the CPU path. The test suite runs it on a strict CuPy stand-in
     (`tests/cupy_shim.py`), which rejects implicit device-to-host conversion, NumPy arrays mixed with device
-    arrays, array repeat counts, and `bincount` or reductions such as `max` on empty arrays, and checks that the linkages equal the CPU ones. It does not reproduce every
-    CuPy restriction; please report problems on real hardware in an issue.
+    arrays, array repeat counts, `bincount` or reductions such as `max` on empty arrays, and Python or NumPy
+    scalars where CuPy 13 requires a device array (for example the value in `searchsorted`). It checks that the
+    linkages equal the CPU ones. It does not reproduce every CuPy restriction; please report problems on real
+    hardware in an issue.
 
 ## What runs on the device
 

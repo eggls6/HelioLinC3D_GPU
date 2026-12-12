@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.13 (2026-12)
+
+- **GPU fix**: neighbour search with more than 2 million candidate pairs per stencil offset stopped with
+  "Only int or ndarray are supported for v": CuPy 13's `searchsorted` takes no Python or NumPy scalar as the
+  value to search. The chunk boundaries are now found with one `searchsorted` on a device array.
+- Systematic check of every `xp.*` call in the package against the CuPy 13 API. The CuPy stand-in in the tests
+  now enforces it: `searchsorted`, `bincount` (and its weights), `where` (condition), `sum`, `max`, `min`,
+  `median`, `nanmin`, `nanmax`, `cumsum`, `unique`, `lexsort`, `argsort`, `diagonal`, `cross`,
+  `linalg.solve`, `broadcast_to`, the `*_like` constructors, `einsum` operands and `stack`/`concatenate`
+  elements must be device arrays; elementwise functions still accept Python and NumPy scalars. With the old
+  code the stand-in reproduces the crash; no other call breaks the rules.
+- New tests run the neighbour search and DBSCAN with tiny chunks (1, 7, 50, 97 pairs), so the chunked path is
+  exercised on small data.
+
 ## 0.2.12 (2026-12)
 
 - **GPU fix**: CuPy's `bincount` fails on an empty array ("zero-size array to reduction operation
