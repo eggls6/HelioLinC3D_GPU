@@ -1,6 +1,6 @@
 # Command line
 
-Installing the package provides the `heliolinc3d-gpu` command with eight subcommands. The help text below is from version 0.2.17.
+Installing the package provides the `heliolinc3d-gpu` command with eight subcommands. The help text below is from version 0.2.18.
 
 ## heliolinc3d-gpu simulate
 
@@ -277,7 +277,8 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --chi2-max CHI2_MAX   only check linkages with chi2_red below this (default: 10.0)
+  --chi2-max CHI2_MAX   only check linkages with linker chi2_red below this (purity: 1 gave no
+                        mixed linkages on PPDB data) (default: 1.6)
   --sigma {catalog,linker}
                         uncertainties for chi2/dof: ADES catalog errors with 0.01" floor, or
                         sigma_arcsec (default: catalog)
@@ -306,7 +307,8 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --chi2-max CHI2_MAX   only check linkages with chi2_red below this (default: 10.0)
+  --chi2-max CHI2_MAX   only check linkages with linker chi2_red below this (purity: 1 gave no
+                        mixed linkages on PPDB data) (default: 1.6)
   --sigma {catalog,linker}
                         uncertainties for chi2/dof: ADES catalog errors with 0.01" floor, or
                         sigma_arcsec (default: catalog)
@@ -355,7 +357,8 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --chi2-max CHI2_MAX   only check linkages with chi2_red below this (default: 10.0)
+  --chi2-max CHI2_MAX   only check linkages with linker chi2_red below this (purity: 1 gave no
+                        mixed linkages on PPDB data) (default: 1.6)
   --sigma {catalog,linker}
                         uncertainties for chi2/dof: ADES catalog errors with 0.01" floor, or
                         sigma_arcsec (default: catalog)

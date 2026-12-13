@@ -399,7 +399,8 @@ def build_parser():
     def sarc_args(q):
         q.add_argument('detections', help='detections (from heliolinc3d-gpu ppdb)')
         q.add_argument('result', help='output of heliolinc3d-gpu link')
-        q.add_argument('--chi2-max', type=float, default=10.0, help='only check linkages with chi2_red below this')
+        q.add_argument('--chi2-max', type=float, default=1.6,
+                       help='only check linkages with linker chi2_red below this (purity: 1 gave no mixed linkages on PPDB data)')
         q.add_argument('--sigma', choices=('catalog', 'linker'), default='catalog',
                        help='uncertainties for chi2/dof: ADES catalog errors with 0.01" floor, or sigma_arcsec')
         q.add_argument('--known-column', default=None,

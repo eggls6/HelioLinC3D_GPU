@@ -33,6 +33,11 @@ to the rest. The χ² uses the uncertainties that will be submitted: catalog err
 (`--sigma catalog`, default). These are much smaller than the linker's `sigma_arcsec`, so χ²/dof ≤ 2 is a strict
 test. `--sigma linker` uses `sigma_arcsec` instead. Multi-apparition rules are not checked.
 
+Only linkages with the linker's χ²<sub>red</sub> below `--chi2-max` (default 1.6) are checked. On the PPDB purity
+block, χ²<sub>red</sub> < 1 left no mixed linkages after de-duplication (0 of 1,537, 90.8 % completeness) and < 2
+left 1 of 1,564; 1.6 lies between. This cut uses the linker's `sigma_arcsec`, the SARC χ²/dof ≤ 2 uses the catalog
+errors, so both apply.
+
 Linkages that pass and share detections are usually fragments of the same object. `sarc_unique` keeps one of them,
 the one with most submitted detections, then lowest χ²/dof; `ades` writes only those.
 

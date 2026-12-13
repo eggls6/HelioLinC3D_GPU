@@ -39,7 +39,7 @@ from . import __version__, ades, sarc
 
 def run(det, linkages, outdir, submitter=None, institution=None, measurers=(), funding=None,
         comment='Rubin Prompt Products Database DiaSources', trksub_prefix='HL', trksub_start=0,
-        chi2_max=10.0, sigma='catalog', identify_known=True, radius_arcsec=2.0, per_link=1, mpc_code='X05',
+        chi2_max=1.6, sigma='catalog', identify_known=True, radius_arcsec=2.0, per_link=1, mpc_code='X05',
         check_x05=True, x05_since=None, known='skip', max_objects=ades.MAX_OBJECTS, max_bytes=ades.MAX_BYTES,
         cache_dir=None, write=True, fetch=None, sbx_client=None, log=print, known_column=None):
     """Run the pipeline. Returns (per-linkage report DataFrame, summary dict). See the module docstring."""

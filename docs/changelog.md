@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.18 (2026-12)
+
+- `sarc`, `ades` and `submit` check only linkages with χ²<sub>red</sub> < 1.6 by default (`--chi2-max`, was 10).
+  On the PPDB purity block a cut at 1 left no mixed linkages after de-duplication and a cut at 2 left 1 in 1,564;
+  10 was only a loose prefilter. `link` keeps its own defaults (10, and 2 for 3-night arcs).
+
 ## 0.2.17 (2026-12)
 
 - **New: `heliolinc3d-gpu submit`, the whole path from linker output to MPC submission files.** It checks the
