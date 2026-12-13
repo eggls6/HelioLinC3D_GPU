@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.20 (2026-12)
+
+- **find_orb export: one observation file per linkage** (`find_orb/obs/<trkSub>.psv`). Selecting one object
+  with `fo -P` from the combined file of a full run (90,000 rows) loaded no observations, so most fits failed
+  with "very little motion ... probably a star". `run_find_orb.sh [OUT] [trkSub ...]` now runs `fo` on each
+  file, keeps its log in `OUT/<trkSub>/fo.log`, prints one line per fit and can run selected trkSubs only.
+
 ## 0.2.19 (2026-12)
 
 - **New: `heliolinc3d-gpu orbits`, inputs for the orbit fitters find_orb, GRSS and layup.** For each linkage it

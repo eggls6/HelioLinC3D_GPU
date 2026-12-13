@@ -64,9 +64,10 @@ def test_export(tmp_path):
     assert list(orb.trkSub) == ['AA000000', 'AA000001'] and np.allclose(orb.a, 2.6)
     # find_orb: one run per linkage with its state
     sh = (tmp_path / 'find_orb' / 'run_find_orb.sh').read_text().splitlines()
-    runs = [s for s in sh if '-P AA' in s]
-    assert len(runs) == 2 and ',TDB"' in runs[0] and '-vJD2461356.6' in runs[0]
-    assert (tmp_path / 'find_orb' / 'obs.psv').read_text().count('AA000001') == 6
+    runs = [s for s in sh if s.startswith('run AA')]
+    assert len(runs) == 2 and runs[0].endswith(',TDB"') and '"JD2461356.6' in runs[0]
+    assert (tmp_path / 'find_orb' / 'obs' / 'AA000001.psv').read_text().count('AA000001') == 6
+    assert 'AA000000' not in (tmp_path / 'find_orb' / 'obs' / 'AA000001.psv').read_text()
     # GRSS: XML per linkage that pandas reads flat, and cometary initial orbits in radians
     x = pd.read_xml(tmp_path / 'grss' / 'AA000000.xml')
     assert len(x) == 6 and set(x.provID) == {'AA000000'} and {'obsTime', 'ra', 'dec', 'rmsRA', 'stn'} <= set(x)

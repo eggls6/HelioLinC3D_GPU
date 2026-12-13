@@ -6,7 +6,7 @@ the observations in the format each fitter reads, together with the state as its
 
 | fitter | observations | initial orbit |
 | --- | --- | --- |
-| [find_orb](https://www.projectpluto.com/find_orb.htm) (`fo`) | `obs.psv` (ADES PSV) | one `fo -P <trkSub> -v JD<epoch>,x,y,z,vx,vy,vz,TDB` command per linkage in `run_find_orb.sh` (heliocentric ecliptic J2000 is fo's default for `-v`) |
+| [find_orb](https://www.projectpluto.com/find_orb.htm) (`fo`) | `obs/<trkSub>.psv` (ADES PSV, one file per linkage) | one `fo obs/<trkSub>.psv -v JD<epoch>,x,y,z,vx,vy,vz,TDB` run per linkage in `run_find_orb.sh` (heliocentric ecliptic J2000 is fo's default for `-v`) |
 | [GRSS](https://github.com/rahil-makadia/grss) | one ADES XML file per linkage, `<trkSub>.xml` (GRSS reads XML; `provID` holds the trkSub) | `initial_orbits.json`: GRSS cometary dicts `{t, e, q, tp, om, w, i}` (heliocentric ecliptic, angles in radians, t and tp in MJD TDB), and `fit_grss.py` |
 | [layup](https://github.com/Smithsonian/layup) | `obs.psv` (ADES PSV, run with `-pid trkSub`) | `guess.psv`: layup orbit rows, FORMAT CART (heliocentric ecliptic), `epochMJD_TDB`, `flag` 0 |
 
@@ -71,19 +71,28 @@ def _rows(det, L, ids_column, prefix, start):
 
 def write_find_orb(outdir, det, L, ids_column='obsIds', prefix='HL', start=0, submitter='HelioLinC3D_GPU user',
                    institution='unknown', fo='fo'):
-    """`obs.psv` and `run_find_orb.sh` (one `fo` call per linkage, with its state as initial orbit)."""
-    os.makedirs(outdir, exist_ok=True)
+    """`obs/<trkSub>.psv` (ADES PSV, one file per linkage) and `run_find_orb.sh` (one `fo` call per linkage, with
+    its state as initial orbit). One file per object, because `fo` loaded no observations for most objects of a
+    large combined file (90,000 rows) when one was selected with `-P`."""
+    os.makedirs(os.path.join(outdir, 'obs'), exist_ok=True)
     rows, names = _rows(det, L, ids_column, prefix, start)
-    with open(os.path.join(outdir, 'obs.psv'), 'w') as f:
-        f.write('\n'.join(ades.header(submitter, institution) + ades.to_psv(rows)) + '\n')
+    head = ades.header(submitter, institution)
+    for name in names:
+        with open(os.path.join(outdir, 'obs', f'{name}.psv'), 'w') as f:
+            f.write('\n'.join(head + ades.to_psv(rows[rows.trkSub == name])) + '\n')
     lines = ['#!/bin/sh', f'# find_orb runs for {len(L)} linkages, written by HelioLinC3D_GPU v{__version__}.',
-             '# Each run fits one trkSub (-P) from the linker state (-v: JD TDB epoch, heliocentric ecliptic',
+             '# Each run fits one trkSub from the linker state (-v: JD TDB epoch, heliocentric ecliptic',
              '# J2000 position [au] and velocity [au/day]). Results go to OUT/<trkSub>/.',
-             'OUT=${1:-find_orb_out}', f'FO=${{FO:-{fo}}}', 'cd "$(dirname "$0")"']
+             '# Usage: sh run_find_orb.sh [OUT] [trkSub ...]   (FO=/path/to/fo to choose the binary)',
+             'OUT=${1:-find_orb_out}', '[ $# -gt 0 ] && shift', f'FO=${{FO:-{fo}}}', 'cd "$(dirname "$0")"',
+             'run() { [ $SEL -eq 1 ] && ! echo " $WANT " | grep -q " $1 " && return 0',
+             '        mkdir -p "$OUT/$1" && "$FO" "obs/$1.psv" -O "$OUT/$1" "-v$2" > "$OUT/$1/fo.log" 2>&1',
+             '        echo "$1: $(grep -a "a=" "$OUT/$1/fo.log" | tail -1)"; }',
+             'WANT="$*"; SEL=0; [ -n "$WANT" ] && SEL=1']
     for name, (_, s) in zip(names, L.iterrows()):
         vec = (f'JD{s.epoch + 2400000.5:.8f},{s.x:.13f},{s.y:.13f},{s.z:.13f},'
                f'{s.vx:.15f},{s.vy:.15f},{s.vz:.15f},TDB')
-        lines.append(f'mkdir -p "$OUT/{name}" && "$FO" obs.psv -P {name} -O "$OUT/{name}" "-v{vec}"')
+        lines.append(f'run {name} "{vec}"')
     p = os.path.join(outdir, 'run_find_orb.sh')
     with open(p, 'w') as f:
         f.write('\n'.join(lines) + '\n')

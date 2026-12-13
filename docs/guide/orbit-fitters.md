@@ -16,13 +16,14 @@ This writes `orbits/orbits.csv` (trkSub, state and osculating elements `a`, `e`,
 
 | Fitter | Observations | Initial orbit | Run |
 | --- | --- | --- | --- |
-| [find_orb](https://www.projectpluto.com/find_orb.htm) | `find_orb/obs.psv`, ADES PSV | the state, passed with `-v` (heliocentric ecliptic J2000 is `fo`'s default; epoch as JD TDB) | `sh find_orb/run_find_orb.sh [outdir]`: one `fo -P <trkSub>` run per linkage, results in `outdir/<trkSub>/` |
+| [find_orb](https://www.projectpluto.com/find_orb.htm) | `find_orb/obs/<trkSub>.psv`, ADES PSV, one file per linkage | the state, passed with `-v` (heliocentric ecliptic J2000 is `fo`'s default; epoch as JD TDB) | `sh find_orb/run_find_orb.sh [outdir] [trkSub ...]`: one `fo` run per linkage, results and log in `outdir/<trkSub>/` |
 | [GRSS](https://github.com/rahil-makadia/grss) | `grss/<trkSub>.xml`, one ADES XML file per linkage (GRSS reads XML; `provID` holds the trkSub) | `grss/initial_orbits.json`: cometary elements `{t, e, q, tp, om, w, i}`, heliocentric ecliptic, radians, MJD TDB | `python grss/fit_grss.py [trkSub ...]` |
 | [layup](https://github.com/Smithsonian/layup) | `layup/obs.psv`, ADES PSV | `layup/guess.psv`: layup orbit rows, `FORMAT` CART (heliocentric ecliptic), `epochMJD_TDB`, `flag` 0 | `layup orbitfit obs.psv ADES_psv -pid trkSub -g guess.psv` |
 
 Notes:
 
-- **find_orb** fits each trkSub separately, because `-v` sets the state for every object in a run.
+- **find_orb** fits each trkSub separately, because `-v` sets the state for every object in a run. Each has its own
+  observation file: selecting one object with `-P` from a combined file of 90,000 rows loaded no observations.
 - **GRSS** weights by default with the Vereš et al. (2017) scheme, which has no rule for X05 and gives 1.5″ per
   observation. `fit_grss.py` uses the catalogue uncertainties from the ADES file instead (`CATALOG_WEIGHTS = True`),
   deweighted by √(N/5) per night as GRSS does. The starting orbit has no covariance; the script uses a loose
