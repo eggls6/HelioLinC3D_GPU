@@ -1,6 +1,6 @@
 # Command line
 
-Installing the package provides the `heliolinc3d-gpu` command with seven subcommands. The help text below is from version 0.2.16.
+Installing the package provides the `heliolinc3d-gpu` command with eight subcommands. The help text below is from version 0.2.17.
 
 ## heliolinc3d-gpu simulate
 
@@ -289,14 +289,15 @@ options:
 
 ## heliolinc3d-gpu ades
 
-Writes linkages that pass as ADES PSV for Rubin (X05). See [Submitting to the MPC](../guide/submission.md).
+Writes linkages that pass as ADES PSV for Rubin (X05), in batches that Rubin's ssp-vet accepts. See [Submitting to the MPC](../guide/submission.md).
 
 ```text
 usage: heliolinc3d-gpu ades [-h] [--chi2-max CHI2_MAX] [--sigma {catalog,linker}]
                             [--known-column KNOWN_COLUMN] [-o OUTPUT] --submitter SUBMITTER
                             --institution INSTITUTION [--measurer MEASURER] [--funding FUNDING]
                             [--comment COMMENT] [--trksub-prefix TRKSUB_PREFIX]
-                            [--trksub-start TRKSUB_START] [--all]
+                            [--trksub-start TRKSUB_START] [--all] [--max-objects MAX_OBJECTS]
+                            [--max-mb MAX_MB] [--no-vet]
                             detections result
 
 positional arguments:
@@ -326,6 +327,68 @@ options:
   --trksub-start TRKSUB_START
                         first trkSub number; continue across batches
   --all                 write every linkage, not only SARC-passing ones
+  --max-objects MAX_OBJECTS
+                        objects per ADES file (ssp-vet limit) (default: 10000)
+  --max-mb MAX_MB       MB per ADES file (ssp-vet limit) (default: 100.0)
+  --no-vet              skip the check that every X05 row matches a catalogue detection
+```
+
+## heliolinc3d-gpu submit
+
+The whole submission pipeline: SARC check, known objects (JPL), X05 reports (Small Body Explorer) and ADES batches. See [Submitting to the MPC](../guide/submission.md#the-submission-pipeline).
+
+```text
+usage: heliolinc3d-gpu submit [-h] [--chi2-max CHI2_MAX] [--sigma {catalog,linker}]
+                              [--known-column KNOWN_COLUMN] [-o OUTPUT] [--submitter SUBMITTER]
+                              [--institution INSTITUTION] [--measurer MEASURER]
+                              [--funding FUNDING] [--comment COMMENT]
+                              [--trksub-prefix TRKSUB_PREFIX] [--trksub-start TRKSUB_START]
+                              [--known {skip,designated}] [--no-identify] [--radius RADIUS]
+                              [--per-link PER_LINK] [--mpc-code MPC_CODE] [--no-x05]
+                              [--x05-since X05_SINCE] [--cache CACHE] [--max-objects MAX_OBJECTS]
+                              [--max-mb MAX_MB]
+                              detections result
+
+positional arguments:
+  detections            detections (from heliolinc3d-gpu ppdb)
+  result                output of heliolinc3d-gpu link
+
+options:
+  -h, --help            show this help message and exit
+  --chi2-max CHI2_MAX   only check linkages with chi2_red below this (default: 10.0)
+  --sigma {catalog,linker}
+                        uncertainties for chi2/dof: ADES catalog errors with 0.01" floor, or
+                        sigma_arcsec (default: catalog)
+  --known-column KNOWN_COLUMN
+                        detection column naming already-attributed objects; such linkages fail
+                        (e.g. obj)
+  -o, --output OUTPUT   output directory (default: submission)
+  --submitter SUBMITTER
+                        submitter name; without it only the report is written
+  --institution INSTITUTION
+                        submitter institution
+  --measurer MEASURER   measurer name (repeat); the submitter if unset
+  --funding FUNDING     fundingSource header line
+  --comment COMMENT     header comment naming the data product used (default: Rubin Prompt
+                        Products Database DiaSources)
+  --trksub-prefix TRKSUB_PREFIX
+                        personal trkSub prefix (trkSubs have 8 characters) (default: HL)
+  --trksub-start TRKSUB_START
+                        first trkSub number; continue across batches
+  --known {skip,designated}
+                        known objects not yet reported by X05 for these dates: leave out, or write
+                        known.psv with permID/provID (default: skip)
+  --no-identify         do not look up known objects (JPL sb_ident)
+  --radius RADIUS       identification radius [arcsec] (default: 2.0)
+  --per-link PER_LINK   exposures per linkage to check against JPL (default: 1)
+  --mpc-code MPC_CODE   observatory code of the detections (default: X05)
+  --no-x05              do not check X05 reports (sbx.dirac.dev)
+  --x05-since X05_SINCE
+                        only X05 submissions sent on or after this date (YYYY-MM-DD)
+  --cache CACHE         cache directory for JPL answers (default OUTPUT/cache)
+  --max-objects MAX_OBJECTS
+                        objects per ADES file (ssp-vet limit) (default: 10000)
+  --max-mb MAX_MB       MB per ADES file (ssp-vet limit) (default: 100.0)
 ```
 
 ## Examples
@@ -341,6 +404,10 @@ heliolinc3d-gpu difi det.parquet links.parquet --window-nights 14 -o score
 
 # check against the Rubin SARC criteria and write ADES
 heliolinc3d-gpu ades det.parquet links.parquet -o batch1.psv --submitter "A. Astronomer" --institution "Example U."
+
+# full pipeline: SARC, known objects, X05 reports, ssp-vet compatible ADES batches
+heliolinc3d-gpu submit det.parquet links.parquet -o batch1 --submitter "A. Astronomer" --institution "Example U." \
+    --trksub-prefix AA
 
 # main belt only, fast
 heliolinc3d-gpu link det.parquet -o mba.parquet --r-min 1.8 --r-max 4 --n-r 12 --rdot-max 0.006 --n-rdot 5

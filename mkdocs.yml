@@ -136,6 +136,9 @@ nav:
           - Findability: reference/api/findability.md
           - SARC criteria: reference/api/sarc.md
           - ADES output: reference/api/ades.md
+          - Known-object identification: reference/api/identify.md
+          - X05 reports: reference/api/x05.md
+          - Submission pipeline: reference/api/submit.md
           - Synthetic data: reference/api/synthetic.md
           - Constants: reference/api/constants.md
   - Validation: validation.md

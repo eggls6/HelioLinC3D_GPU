@@ -1,4 +1,4 @@
-"""Command line interface: `heliolinc3d-gpu simulate | ppdb | link | evaluate | difi | sarc | ades`."""
+"""Command line interface: `heliolinc3d-gpu simulate | ppdb | link | evaluate | difi | sarc | ades | submit`."""
 import argparse
 import sys
 import time
@@ -239,10 +239,28 @@ def cmd_ades(a):
     det, chk = _sarc_checked(a)
     sel = chk if a.all else chk[chk.sarc_unique]
     col = 'obsIds' if a.all else 'submit_obsIds'
-    rows = ades.write_ades(a.output, det, sel, a.submitter, a.institution, a.measurer or (), a.funding, a.comment,
-                           a.trksub_prefix, a.trksub_start, col)
-    print(f'wrote {rows.trkSub.nunique()} linkages, {len(rows)} detections to {a.output} '
+    head = ades.header(a.submitter, a.institution, a.measurer or (), a.funding, a.comment)
+    rows = ades.ades_rows(det, sel, col, a.trksub_prefix, a.trksub_start)
+    paths = ades.write_batches(a.output, rows, head, det, a.max_objects, int(a.max_mb * 1e6), vet=not a.no_vet)
+    print(f'wrote {rows.trkSub.nunique()} linkages, {len(rows)} detections to {", ".join(paths)} '
           f'({"all linkages, unchecked" if a.all else "SARC-passing linkages without shared detections"})')
+    print(f'next --trksub-start {a.trksub_start + rows.trkSub.nunique()}')
+
+
+def cmd_submit(a):
+    from . import submit
+    det = read_table(a.detections)
+    res = read_result(a.result, id_dtype=det.obsId.to_numpy().dtype)
+    rep, summ = submit.run(
+        det, res, a.output, a.submitter, a.institution, a.measurer or (), a.funding, a.comment, a.trksub_prefix,
+        a.trksub_start, a.chi2_max, a.sigma, not a.no_identify, a.radius, a.per_link, a.mpc_code, not a.no_x05,
+        a.x05_since, a.known, a.max_objects, int(a.max_mb * 1e6), a.cache, known_column=a.known_column)
+    print('status of the checked linkages:')
+    for k, v in summ['status'].items():
+        print(f'  {k:28s} {v}')
+    for k, v in summ['written'].items():
+        print(f'wrote {k}: {", ".join(v)}')
+    print(f'wrote {a.output}/report.csv and summary.json; next --trksub-start {summ["next_trksub_start"]}')
 
 # ---------------------------------------------------------------------------------------------- parser
 
@@ -371,6 +389,13 @@ def build_parser():
     g.add_argument('--chi2-cuts', type=float, nargs='+', default=[np.inf, 10.0], help='chi2_red limits to report')
     d.set_defaults(func=cmd_difi)
 
+    def batch_args(q, vet=True):
+        q.add_argument('--max-objects', type=int, default=10000, help='objects per ADES file (ssp-vet limit)')
+        q.add_argument('--max-mb', type=float, default=100.0, help='MB per ADES file (ssp-vet limit)')
+        if vet:
+            q.add_argument('--no-vet', action='store_true',
+                           help='skip the check that every X05 row matches a catalogue detection')
+
     def sarc_args(q):
         q.add_argument('detections', help='detections (from heliolinc3d-gpu ppdb)')
         q.add_argument('result', help='output of heliolinc3d-gpu link')
@@ -398,7 +423,33 @@ def build_parser():
     q.add_argument('--trksub-prefix', default='HL', help='personal trkSub prefix (trkSubs have 8 characters)')
     q.add_argument('--trksub-start', type=int, default=0, help='first trkSub number; continue across batches')
     q.add_argument('--all', action='store_true', help='write every linkage, not only SARC-passing ones')
+    batch_args(q)
     q.set_defaults(func=cmd_ades)
+
+    q = sub.add_parser('submit', formatter_class=_Fmt,
+                       help='pipeline: SARC check, known objects (JPL), X05 reports (sbx.dirac.dev), ADES batches')
+    sarc_args(q)
+    q.add_argument('-o', '--output', default='submission', help='output directory')
+    q.add_argument('--submitter', default=None, help='submitter name; without it only the report is written')
+    q.add_argument('--institution', default=None, help='submitter institution')
+    q.add_argument('--measurer', action='append', help='measurer name (repeat); the submitter if unset')
+    q.add_argument('--funding', default=None, help='fundingSource header line')
+    q.add_argument('--comment', default='Rubin Prompt Products Database DiaSources',
+                   help='header comment naming the data product used')
+    q.add_argument('--trksub-prefix', default='HL', help='personal trkSub prefix (trkSubs have 8 characters)')
+    q.add_argument('--trksub-start', type=int, default=0, help='first trkSub number; continue across batches')
+    q.add_argument('--known', choices=('skip', 'designated'), default='skip',
+                   help='known objects not yet reported by X05 for these dates: leave out, or write known.psv '
+                        'with permID/provID')
+    q.add_argument('--no-identify', action='store_true', help='do not look up known objects (JPL sb_ident)')
+    q.add_argument('--radius', type=float, default=2.0, help='identification radius [arcsec]')
+    q.add_argument('--per-link', type=int, default=1, help='exposures per linkage to check against JPL')
+    q.add_argument('--mpc-code', default='X05', help='observatory code of the detections')
+    q.add_argument('--no-x05', action='store_true', help='do not check X05 reports (sbx.dirac.dev)')
+    q.add_argument('--x05-since', default=None, help='only X05 submissions sent on or after this date (YYYY-MM-DD)')
+    q.add_argument('--cache', default=None, help='cache directory for JPL answers (default OUTPUT/cache)')
+    batch_args(q, vet=False)
+    q.set_defaults(func=cmd_submit)
     return p
 
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.17 (2026-12)
+
+- **New: `heliolinc3d-gpu submit`, the whole path from linker output to MPC submission files.** It checks the
+  SARC / MPC criteria, identifies known objects with JPL's Small-Body Identification API (a few covering exposures,
+  cached), asks the Small Body Explorer (sbx.dirac.dev) whether Rubin (X05) has already reported each known
+  object and for which dates, and writes unknown linkages that pass as ADES (`new.psv`). Known objects that X05
+  has not reported for these dates can go to `known.psv` with their designations (`--known designated`). Every
+  linkage gets a `status` in `report.csv`; `summary.json` gives the counts and the next trkSub number. See
+  [Submitting to the MPC](guide/submission.md#the-submission-pipeline).
+- **ADES batches that Rubin's ssp-vet accepts** (`ades` and `submit`): every X05 row is checked against the
+  catalogue by `obsSubID` or by time and position (1 s, 0.1″) before anything is written, and output is split
+  into files of at most 10,000 objects and 100 MB (`--max-objects`, `--max-mb`).
+- ADES rows can carry `permID` / `provID` for identified objects (`ades.ades_rows(..., designations=...)`).
+- New modules `identify`, `x05`, `submit`; tests in `tests/test_submit.py` (offline, with stand-ins for both web
+  services).
+
 ## 0.2.16 (2026-12)
 
 - **GPU runs were launch-bound: up to 60× fewer kernel launches per hypothesis.** On Rubin PPDB data (674k
