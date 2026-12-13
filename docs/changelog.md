@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.2.16 (2026-12)
+
+- **GPU runs were launch-bound: up to 60× fewer kernel launches per hypothesis.** On Rubin PPDB data (674k
+  detections, 15 windows of 14 nights) 0.2.14 took 10,748 s on a GPU against 549 s on 14 CPU processes.
+  Counting device calls showed about 270,000 kernel launches and 50,000 host synchronisations per hypothesis,
+  95 % of them in cluster splitting, which looped in Python over every conflicted cluster (hundreds per
+  hypothesis on deep-drilling fields) and ran a full DBSCAN for each. Now:
+  - all conflicted clusters of one split level are re-clustered in **one grouped DBSCAN pass**
+    (`cluster.dbscan(..., groups=...)`, `neighbour_pairs(..., groups=...)`): pairs never cross groups, and the
+    result equals clustering each group alone. About 4,300 launches and 360 synchronisations per hypothesis
+    remain;
+  - the χ² fit evaluates the six Jacobian columns in **one batched Kepler solve** and forms the per-cluster
+    normal equations with two `bincount` calls instead of 42 (3.4× fewer launches; also used by the union
+    refit and re-attachment);
+  - detection sets and night counts of the clusters are built with array operations instead of a Python loop
+    over clusters.
+  Candidates are identical to 0.2.15 on the densest PPDB window. The CPU path is about 20 % faster too (4.1 to 3.1 s per hypothesis on that window).
+- **Same clusters on CPU and GPU.** A border point (non-core, within reach of two clusters) went to whichever
+  cluster was written last: the last one in NumPy, an arbitrary one on the GPU. It now joins the cluster with
+  the smallest label on both. This was one source of small CPU/GPU differences; the other is round-off in the
+  χ² fits of poorly constrained arcs (see the GPU page).
+- GPU page: measured speed, launch counts and how to profile on your own GPU.
+- New tests (`tests/test_gpu_speed.py`): grouped DBSCAN against per-group DBSCAN, border points on NumPy and the
+  CuPy stand-in, one DBSCAN pass per split level, and the batched Jacobian fit.
+
 ## 0.2.15 (2026-12)
 
 - **No more overflow warnings in the χ² fits.** The Kepler solver (`propagate`) started hyperbolic orbits

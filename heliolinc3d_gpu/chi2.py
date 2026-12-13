@@ -57,20 +57,25 @@ def refine(xp, S0, ci, u, t, o, sig, tref, iters=100, lam0=1e-6, rtol=1e-7, call
     need = act.copy()                                     # clusters whose Jacobian must be (re)built
     A = xp.zeros((K, 6, 6)); b = xp.zeros((K, 6))
     step = xp.array([1e-7, 1e-7, 1e-7, 1e-9, 1e-9, 1e-9])
+    dstep = xp.eye(6)*step[:, None]                       # row p: perturbation of element p
     eye = xp.eye(6)[None]
     for it in range(iters):
         # normal equations only for clusters that moved; a rejected step re-uses them with larger lambda
         rows = xp.nonzero(need[ci])[0]
         if rows.size:
             cr, r = ci[rows], r_all[rows]
-            J = xp.empty((rows.size, 2, 6))
-            for p in range(6):
-                Sp = S.copy(); Sp[:, p] += step[p]
-                J[:, :, p] = (_residuals(xp, Sp, cr, t[rows], o[rows], e1[rows], e2[rows], sig[rows], tref) - r)/step[p]
-            JTJ = xp.einsum('mip,miq->mpq', J, J).reshape(rows.size, 36)
-            JTr = xp.einsum('mip,mi->mp', J, r)
-            An = xp.stack([bincount(xp, cr, weights=JTJ[:, k], minlength=K) for k in range(36)], axis=1).reshape(K, 6, 6)
-            bn = xp.stack([bincount(xp, cr, weights=JTr[:, k], minlength=K) for k in range(6)], axis=1)
+            m = int(rows.size)
+            # all 6 finite-difference columns in one batched evaluation (6 m rows): one Kepler solve instead of 6
+            Sp = (S[cr][None, :, :] + dstep[:, None, :]).reshape(6*m, 6)
+            tr, orow, e1r, e2r, sr = t[rows], o[rows], e1[rows], e2[rows], sig[rows]
+            r6 = _residuals(xp, Sp, xp.arange(6*m), xp.tile(tr, 6), xp.tile(orow, (6, 1)), xp.tile(e1r, (6, 1)),
+                            xp.tile(e2r, (6, 1)), xp.tile(sr, 6), tref).reshape(6, m, 2)
+            J = xp.transpose((r6 - r[None])/step[:, None, None], (1, 2, 0))           # (m, 2, 6)
+            JTJ = xp.einsum('mip,miq->mpq', J, J).reshape(m*36)
+            JTr = xp.einsum('mip,mi->mp', J, r).reshape(m*6)
+            # all 36 (6) sums per cluster with one bincount on cluster*36 + element
+            An = bincount(xp, (cr[:, None]*36 + xp.arange(36)).ravel(), weights=JTJ, minlength=K*36).reshape(K, 6, 6)
+            bn = bincount(xp, (cr[:, None]*6 + xp.arange(6)).ravel(), weights=JTr, minlength=K*6).reshape(K, 6)
             A = xp.where(need[:, None, None], An, A); b = xp.where(need[:, None], bn, b)
         rows = xp.nonzero(act[ci])[0]
         if rows.size == 0:

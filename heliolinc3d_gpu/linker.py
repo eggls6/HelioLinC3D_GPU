@@ -55,6 +55,8 @@ class HelioLinC:
         d = detections.reset_index(drop=True)
         self.obsId = d.obsId.values
         self.night = d.night.values.astype(np.int64)
+        self.night0 = self.night - self.night.min() if len(d) else self.night      # night offsets, for counting
+        self.night_span = int(self.night0.max()) + 1 if len(d) else 1
         st = d.station.values.astype(np.int64) if 'station' in d else np.zeros(len(d), np.int64)
         sig = d.sigma_arcsec.values if 'sigma_arcsec' in d else np.full(len(d), 0.1)
         u = ge.radec_to_ecliptic_unit(np, d.RA.values, d.DEC.values)
@@ -148,7 +150,8 @@ class HelioLinC:
     def _split(self, X6, lab, sel, eps):
         """Re-cluster impossible clusters (two detections of one exposure) with half the radius, recursively.
         A large radius chains neighbouring objects into one cluster that then fails the orbit fit; splitting
-        recovers them."""
+        recovers them. All conflicted clusters of one level are re-clustered together in a single grouped
+        DBSCAN pass (a Python loop over them made hundreds of tiny GPU launches per cluster)."""
         xp = self.xp
         lab_h = self.B.host(lab).copy(); sel_h = self.B.host(sel)
         nxt = int(lab_h.max()) + 1 if lab_h.size else 0
@@ -158,19 +161,15 @@ class HelioLinC:
             if bad.size == 0:
                 break
             e = e/2
-            new_bad = []
-            for b in bad:
-                idx = np.flatnonzero(lab_h == b)
-                sub = self.B.host(dbscan(self.B, X6[xp.asarray(idx)], e, self.min_samples))
-                lab_h[idx] = np.where(sub >= 0, sub + nxt, -1)
-                k = int(sub.max()) + 1 if sub.size else 0
-                if k:
-                    sub_lab = np.where(sub >= 0, sub, -1)
-                    c = self._conflicted(sub_lab, sel_h[idx])
-                    new_bad.extend((c + nxt).tolist())
-                nxt += k
-                self.stats['splits'] += 1
-            bad = np.array(new_bad, np.int64)
+            isbad = np.zeros(nxt, bool); isbad[bad] = True
+            idx = np.flatnonzero(isbad[np.where(lab_h >= 0, lab_h, 0)] & (lab_h >= 0))
+            grp = np.unique(lab_h[idx], return_inverse=True)[1].ravel()
+            sub = self.B.host(dbscan(self.B, X6[xp.asarray(idx)], e, self.min_samples, groups=xp.asarray(grp)))
+            lab_h[idx] = np.where(sub >= 0, sub + nxt, -1)
+            self.stats['splits'] += int(bad.size)
+            k = int(sub.max()) + 1 if sub.size else 0
+            bad = self._conflicted(np.where(sub >= 0, sub, -1), sel_h[idx]) + nxt if k else np.zeros(0, np.int64)
+            nxt += k
         # relabel 0..k-1
         used = lab_h >= 0
         if used.any():
@@ -213,15 +212,21 @@ class HelioLinC:
             lab_h = self.B.host(lab_m); sel_h = self.B.host(sel[m])
             pij = self.p_host[sel_h]
             mean_h, vp_h, vv_h = self.B.host(mean), self.B.host(var_pos), self.B.host(var_vel)
-            order = np.argsort(lab_h, kind='stable')
-            cuts = np.flatnonzero(np.diff(lab_h[order])) + 1
-            for grp in np.split(order, cuts):
-                L = lab_h[grp[0]]
-                if self.var_limit is not None and vp_h[L] > self.var_limit:
-                    continue
-                ids = np.unique(pij[grp].ravel())
-                if len(np.unique(self.night[ids])) < self.min_nights:
-                    continue
+            # unique detections and distinct nights of every cluster with array operations: a Python loop over
+            # clusters (thousands per hypothesis on dense data) cost more than the GPU work itself
+            nd, nspan = len(self.night), self.night_span
+            key = np.unique(np.repeat(lab_h, 2)*nd + pij.ravel())     # (cluster, detection), sorted
+            kl, kd = key//nd, key % nd
+            nn = np.bincount(np.unique(kl*nspan + self.night0[kd])//nspan, minlength=ncl)
+            ok = nn >= self.min_nights
+            if self.var_limit is not None:
+                ok &= ~(vp_h > self.var_limit)
+            keep = ok[kl]
+            kl, kd = kl[keep], kd[keep]
+            if kl.size == 0:
+                continue
+            cuts = np.flatnonzero(np.diff(kl)) + 1
+            for L, ids in zip(kl[np.r_[0, cuts]].tolist(), np.split(kd, cuts)):
                 out.append((ids, mean_h[L], vp_h[L], vv_h[L], r0, rdot0, root, vp_h[L]/eps**2))
         return out
 

@@ -49,8 +49,45 @@ clusters.
   Consumer GPUs run FP64 at 1/32 to 1/64 of FP32, so expect much smaller gains there.
 - **Memory.** Neighbour search is done in chunks of 2 million candidate pairs. One hypothesis of an LSST-sized
   window needs a few GB.
-- **Expected speed-up.** About 5–15× over an optimised multicore CPU, based on operation counts. This is an
-  estimate and has not been measured.
+- **Speed.** Small arrays make the GPU slow, not fast: every CuPy call costs about 10–30 µs of launch overhead,
+  and every `int()`, `bool()`, `nonzero` or boolean mask waits for the device. See below.
+
+## Speed: launches, not arithmetic
+
+The first measurement on real hardware (0.2.14, Rubin PPDB data, 674k detections, 15 rolling windows of 14
+nights) took 10,748 s on one GPU and 549 s on 14 CPU processes; per window, the GPU was slower than a single CPU
+core. Counting device calls on the CuPy stand-in showed why: cluster splitting looped over the conflicted
+clusters in Python (hundreds per hypothesis on deep-drilling data) and ran a full DBSCAN for each, so one
+hypothesis made about 270,000 kernel launches and 50,000 host synchronisations, 95 % of them in splitting.
+
+0.2.16 removes the loops (same linkages):
+
+| Per hypothesis, densest window | 0.2.15 | 0.2.16 |
+| --- | ---: | ---: |
+| kernel launches | 273,000 | 4,300 |
+| host synchronisations | 50,000 | 360 |
+| χ² fit, launches per window | 999,000 | 291,000 |
+
+- all conflicted clusters of one split level are re-clustered in one grouped DBSCAN pass (`dbscan(...,
+  groups=...)`), so splitting costs at most `split_levels` passes per hypothesis,
+- the six finite-difference columns of the χ² Jacobian are evaluated in one batched Kepler solve, and the 42
+  per-cluster sums use two `bincount` calls instead of 42,
+- detection sets and night counts of the clusters are formed with array operations instead of a Python loop.
+
+What remains is a few thousand launches per hypothesis, so a GPU pays off when each launch carries a lot of
+work: large windows, many tracklets. On small windows the CPU with `--workers` can still be faster.
+
+### Profiling on your GPU
+
+```bash
+python -m cProfile -o gpu.prof -m heliolinc3d_gpu.cli link det.parquet -o /tmp/l.parquet --device gpu \
+    --window-nights 14 --step-nights 1
+python -c "import pstats; pstats.Stats('gpu.prof').sort_stats('tottime').print_stats(25)"
+```
+
+Time spent waiting for the device shows up in the functions that synchronise (`get`, `__bool__`, `__int__`,
+`nonzero`); many calls with little time each point to launch overhead. NVIDIA Nsight Systems
+(`nsys profile -t cuda,nvtx python -m heliolinc3d_gpu.cli link ...`) shows the kernels themselves.
 
 ## Several GPUs
 

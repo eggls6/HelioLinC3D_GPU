@@ -1,6 +1,6 @@
 # Command line
 
-Installing the package provides the `heliolinc3d-gpu` command with seven subcommands. The help text below is from version 0.2.15.
+Installing the package provides the `heliolinc3d-gpu` command with seven subcommands. The help text below is from version 0.2.16.
 
 ## heliolinc3d-gpu simulate
 

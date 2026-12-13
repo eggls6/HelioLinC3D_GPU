@@ -22,28 +22,68 @@ def _expand(xp, lo, cnt):
     return owner, elem
 
 
-def neighbour_pairs(xp, X, eps, chunk=2_000_000, max_pairs=30_000_000):
+def _grid_keys(xp, X, eps, groups=None):
+    """Sort keys of the eps-grid cells of X and the key offsets of the 13+1 forward stencil cells.
+
+    Without `groups`, the grid is on the 3 columns with the largest spread and the cell coordinates are packed
+    into 21 bits each. With `groups` (dense ids 0..G-1, one per point), the group id becomes the leading part of
+    the key, so neighbour pairs never join two groups; cell coordinates are taken relative to one point of each
+    group and packed with just enough room for their span. Returns None if that does not fit 62 bits."""
+    if groups is None:
+        dims = [int(d) for d in np.argsort(np.asarray(_host(xp, X.std(axis=0))))[-3:]]
+        cell = xp.floor(X[:, dims]/eps).astype(xp.int64)
+        cell = cell - cell.min(axis=0) + 1
+        S = (1 << 21,)*3
+        key = (cell[:, 0]*S[1] + cell[:, 1])*S[2] + cell[:, 2]
+    else:
+        n = X.shape[0]
+        G = int(groups.max()) + 1
+        it = xp.int32 if n < 2**31 else xp.int64
+        ref = xp.full(G, n, dtype=it)                            # first point of every group
+        _scatter_min(xp, ref, groups, xp.arange(n, dtype=it))
+        ref = ref.astype(xp.int64)[groups]
+        R = X - X[ref]                                           # spread inside the groups decides the grid
+        dims = [int(d) for d in np.argsort(np.asarray(_host(xp, R.std(axis=0))))[-3:]]
+        cell = xp.floor(X[:, dims]/eps).astype(xp.int64)
+        cell = cell - cell[ref]
+        lo = cell.min(axis=0); hi = cell.max(axis=0)
+        span = np.asarray(_host(xp, hi - lo)).astype(np.int64)
+        cell = cell - lo + 1
+        S = tuple(int(v) + 3 for v in span)
+        if G*S[0]*S[1]*S[2] >= 1 << 62:
+            return None
+        key = ((groups.astype(xp.int64)*S[0] + cell[:, 0])*S[1] + cell[:, 1])*S[2] + cell[:, 2]
+    offs = [(a*S[1] + b)*S[2] + c for a in (-1, 0, 1) for b in (-1, 0, 1) for c in (-1, 0, 1) if (a, b, c) >= (0, 0, 0)]
+    return key, offs
+
+
+def neighbour_pairs(xp, X, eps, chunk=2_000_000, max_pairs=30_000_000, groups=None):
     """All pairs (i<j) with |X_i - X_j| < eps. The grid (cell size eps) is built on the 3 columns with the
-    largest spread, which keeps the number of candidate pairs per cell small; the distance uses all columns."""
+    largest spread, which keeps the number of candidate pairs per cell small; the distance uses all columns.
+
+    With `groups` ((n,) dense integer ids 0..G-1), only pairs inside one group are returned: many independent
+    point sets are searched in one pass (used to re-cluster all conflicted clusters at once)."""
     n = X.shape[0]
     if n < 2:
         e = xp.zeros(0, dtype=xp.int64)
         return e, e
-    dims = [int(d) for d in np.argsort(np.asarray(_host(xp, X.std(axis=0))))[-3:]]
-    cell = xp.floor(X[:, dims]/eps).astype(xp.int64)
-    cell = cell - cell.min(axis=0) + 1
-    B = 1 << 21
-    key = (cell[:, 0]*B + cell[:, 1])*B + cell[:, 2]
+    gk = _grid_keys(xp, X, eps, groups)
+    if gk is None:                           # spans too large to pack with group ids: one group at a time
+        g_h = np.asarray(_host(xp, groups))
+        out_i, out_j = [], []
+        for g in np.unique(g_h):
+            idx = xp.asarray(np.flatnonzero(g_h == g))
+            a, b = neighbour_pairs(xp, X[idx], eps, chunk, max_pairs)
+            out_i.append(idx[a]); out_j.append(idx[b])
+        return xp.concatenate(out_i), xp.concatenate(out_j)
+    key, offs = gk
     order = xp.argsort(key)
     ks = key[order]
     Xs = X[order]                              # sorted copy: one gather instead of two per candidate
     out_i, out_j = [], []
     kept = 0
-    offs = [(a, b, c) for a in (-1, 0, 1) for b in (-1, 0, 1) for c in (-1, 0, 1)]
-    for a, b, c in offs:
-        if (a, b, c) < (0, 0, 0):
-            continue                          # half of the stencil; i<j handled below for (0,0,0)
-        nk = ks + (a*B + b)*B + c
+    for off in offs:                          # half of the stencil; i<j handled below for offset 0
+        nk = ks + off
         lo = xp.searchsorted(ks, nk, side='left')
         hi = xp.searchsorted(ks, nk, side='right')
         cnt = hi - lo
@@ -63,7 +103,7 @@ def neighbour_pairs(xp, X, eps, chunk=2_000_000, max_pairs=30_000_000):
                 continue
             ow, el = _expand(xp, lo[s:e], cnt[s:e])
             pi = ow + s
-            if (a, b, c) == (0, 0, 0):
+            if off == 0:
                 m = el > pi
                 pi, el = pi[m], el[m]
             d = Xs[pi] - Xs[el]
@@ -126,15 +166,19 @@ def connected_components(backend, n, i, j):
     return backend.xp.asarray(backend.csgraph.connected_components(g, directed=False)[1])
 
 
-def dbscan(backend, X, eps, min_samples=3):
-    """DBSCAN labels (-1 = noise). Core points match sklearn exactly; a border point reachable from
-    several clusters is assigned to one of them (as in sklearn, order dependent)."""
+def dbscan(backend, X, eps, min_samples=3, groups=None):
+    """DBSCAN labels (-1 = noise). Core points match sklearn exactly. A border point reachable from several
+    clusters joins the one with the smallest label (sklearn: the first one it meets, order dependent), so CPU
+    and GPU give the same labels.
+
+    With `groups` ((n,) dense ids 0..G-1), every group is clustered on its own, in one pass; labels are unique
+    across groups."""
     xp = backend.xp
     n = X.shape[0]
     labels = -xp.ones(n, dtype=xp.int64)
     if n == 0:
         return labels
-    i, j = neighbour_pairs(xp, X, eps)
+    i, j = neighbour_pairs(xp, X, eps, groups=groups)
     deg = bincount(xp, i, minlength=n) + bincount(xp, j, minlength=n) + 1
     core = deg >= min_samples
     if not bool(core.any()):
@@ -142,11 +186,16 @@ def dbscan(backend, X, eps, min_samples=3):
     cc = core[i] & core[j]
     ci, cj = i[cc], j[cc]
     comp = connected_components(backend, n, ci, cj)
-    labels = xp.where(core, comp, -1)
-    # border points: attach to the component of a core neighbour
+    it = xp.int32 if n < 2**31 else xp.int64          # 32-bit atomics are supported on every GPU
+    comp = comp.astype(it)
+    # border points: the smallest component label among their core neighbours. A plain scatter
+    # (labels[bi] = comp[bc]) keeps an arbitrary one on the GPU and the last one in NumPy.
     bi = xp.concatenate([i[core[j] & ~core[i]], j[core[i] & ~core[j]]])
     bc = xp.concatenate([j[core[j] & ~core[i]], i[core[i] & ~core[j]]])
-    labels[bi] = comp[bc]
+    lab = xp.where(core, comp, n).astype(it)
+    if bi.size:
+        _scatter_min(xp, lab, bi, comp[bc])
+    labels = xp.where(lab < n, lab, -1).astype(xp.int64)
     # relabel to 0..k-1
     used = labels >= 0
     if bool(used.any()):
