@@ -1,4 +1,4 @@
-"""Command line interface: `heliolinc3d-gpu simulate | ppdb | link | evaluate | difi | sarc | ades | submit`."""
+"""Command line interface: `heliolinc3d-gpu simulate | ppdb | link | evaluate | difi | sarc | ades | submit | orbits`."""
 import argparse
 import sys
 import time
@@ -262,6 +262,17 @@ def cmd_submit(a):
         print(f'wrote {k}: {", ".join(v)}')
     print(f'wrote {a.output}/report.csv and summary.json; next --trksub-start {summ["next_trksub_start"]}')
 
+def cmd_orbits(a):
+    from . import orbits
+    det = read_table(a.detections)
+    res = read_result(a.result, id_dtype=det.obsId.to_numpy().dtype)
+    if a.chi2_max is not None and len(res):
+        res = res[res.chi2_red < a.chi2_max].reset_index(drop=True)
+    orb = orbits.export(a.output, det, res, a.fitter, 'obsIds', a.trksub_prefix, a.trksub_start)
+    bound = int((orb.e < 1).sum())
+    print(f'wrote {len(orb)} linkages ({bound} with bound orbits) for {", ".join(a.fitter)} to {a.output}/; '
+          f'elements in {a.output}/orbits.csv')
+
 # ---------------------------------------------------------------------------------------------- parser
 
 class _Fmt(argparse.ArgumentDefaultsHelpFormatter):
@@ -451,6 +462,19 @@ def build_parser():
     q.add_argument('--cache', default=None, help='cache directory for JPL answers (default OUTPUT/cache)')
     batch_args(q, vet=False)
     q.set_defaults(func=cmd_submit)
+
+    q = sub.add_parser('orbits', formatter_class=_Fmt,
+                       help='observations and initial orbits of linkages for find_orb, GRSS and layup')
+    q.add_argument('detections', help='detections (from heliolinc3d-gpu ppdb)')
+    q.add_argument('result', help='output of heliolinc3d-gpu link')
+    q.add_argument('-o', '--output', default='orbits', help='output directory (one subdirectory per fitter)')
+    q.add_argument('--fitter', nargs='+', choices=('find_orb', 'grss', 'layup'),
+                   default=['find_orb', 'grss', 'layup'], help='fitters to write inputs for')
+    q.add_argument('--chi2-max', type=float, default=1.6, help='only linkages with chi2_red below this')
+    q.add_argument('--trksub-prefix', default='HL',
+                   help='trkSub prefix; with the same prefix, start and --chi2-max as `ades --all` the trkSubs match')
+    q.add_argument('--trksub-start', type=int, default=0, help='first trkSub number')
+    q.set_defaults(func=cmd_orbits)
     return p
 
 

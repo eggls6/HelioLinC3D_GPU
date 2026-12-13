@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.19 (2026-12)
+
+- **New: `heliolinc3d-gpu orbits`, inputs for the orbit fitters find_orb, GRSS and layup.** For each linkage it
+  writes the observations (ADES PSV, or ADES XML per object for GRSS) and the linker's orbit as the starting
+  guess: a `fo -v` state per trkSub (`run_find_orb.sh`), GRSS cometary elements (`initial_orbits.json` and
+  `fit_grss.py`), and a layup guess file in CART format. `orbits.csv` lists state and osculating elements. See
+  [Orbits and orbit fitters](guide/orbit-fitters.md).
+- `orbits.elements`: heliocentric ecliptic elements (a, e, q, i, node, peri, M, tp) from linker states, elliptic
+  and hyperbolic.
+- Tests in `tests/test_orbits.py` (element round trip, hyperbolic orbits, the three exports).
+
 ## 0.2.18 (2026-12)
 
 - `sarc`, `ades` and `submit` check only linkages with χ²<sub>red</sub> < 1.6 by default (`--chi2-max`, was 10).

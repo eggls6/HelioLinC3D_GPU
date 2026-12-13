@@ -1,6 +1,6 @@
 # Command line
 
-Installing the package provides the `heliolinc3d-gpu` command with eight subcommands. The help text below is from version 0.2.18.
+Installing the package provides the `heliolinc3d-gpu` command with nine subcommands. The help text below is from version 0.2.19.
 
 ## heliolinc3d-gpu simulate
 
@@ -394,6 +394,34 @@ options:
   --max-mb MAX_MB       MB per ADES file (ssp-vet limit) (default: 100.0)
 ```
 
+## heliolinc3d-gpu orbits
+
+Writes observations and the linker's orbits as inputs for find_orb, GRSS and layup. See [Orbits and orbit fitters](../guide/orbit-fitters.md).
+
+```text
+usage: heliolinc3d-gpu orbits [-h] [-o OUTPUT]
+                              [--fitter {find_orb,grss,layup} [{find_orb,grss,layup} ...]]
+                              [--chi2-max CHI2_MAX] [--trksub-prefix TRKSUB_PREFIX]
+                              [--trksub-start TRKSUB_START]
+                              detections result
+
+positional arguments:
+  detections            detections (from heliolinc3d-gpu ppdb)
+  result                output of heliolinc3d-gpu link
+
+options:
+  -h, --help            show this help message and exit
+  -o, --output OUTPUT   output directory (one subdirectory per fitter) (default: orbits)
+  --fitter {find_orb,grss,layup} [{find_orb,grss,layup} ...]
+                        fitters to write inputs for (default: ['find_orb', 'grss', 'layup'])
+  --chi2-max CHI2_MAX   only linkages with chi2_red below this (default: 1.6)
+  --trksub-prefix TRKSUB_PREFIX
+                        trkSub prefix; with the same prefix, start and --chi2-max as `ades --all`
+                        the trkSubs match (default: HL)
+  --trksub-start TRKSUB_START
+                        first trkSub number
+```
+
 ## Examples
 
 ```bash
@@ -411,6 +439,9 @@ heliolinc3d-gpu ades det.parquet links.parquet -o batch1.psv --submitter "A. Ast
 # full pipeline: SARC, known objects, X05 reports, ssp-vet compatible ADES batches
 heliolinc3d-gpu submit det.parquet links.parquet -o batch1 --submitter "A. Astronomer" --institution "Example U." \
     --trksub-prefix AA
+
+# inputs for find_orb, GRSS and layup, with the linker's orbits as starting guesses
+heliolinc3d-gpu orbits det.parquet links.parquet -o orbits --trksub-prefix AA
 
 # main belt only, fast
 heliolinc3d-gpu link det.parquet -o mba.parquet --r-min 1.8 --r-max 4 --n-r 12 --rdot-max 0.006 --n-rdot 5

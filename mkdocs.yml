@@ -107,6 +107,7 @@ nav:
       - Rolling windows: guide/rolling.md
       - Findability and scoring: guide/findability.md
       - Submitting to the MPC: guide/submission.md
+      - Orbits and orbit fitters: guide/orbit-fitters.md
       - Scaling up: guide/scaling.md
   - Data formats:
       - data/index.md
@@ -139,6 +140,7 @@ nav:
           - Known-object identification: reference/api/identify.md
           - X05 reports: reference/api/x05.md
           - Submission pipeline: reference/api/submit.md
+          - Orbit export: reference/api/orbits.md
           - Synthetic data: reference/api/synthetic.md
           - Constants: reference/api/constants.md
   - Validation: validation.md
