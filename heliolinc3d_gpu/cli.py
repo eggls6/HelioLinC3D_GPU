@@ -1,4 +1,4 @@
-"""Command line interface: `heliolinc3d-gpu simulate | ppdb | link | evaluate | difi | sarc | ades | submit | orbits`."""
+"""Command line interface: `heliolinc3d-gpu simulate | ppdb | link | motion | evaluate | difi | sarc | ades | submit | orbits`."""
 import argparse
 import sys
 import time
@@ -91,12 +91,25 @@ def _chi2_cut(df, a):
     return df[keep].reset_index(drop=True)
 
 
+def _motion(df, det, a):
+    """Add the apparent sky rate; drop linkages significantly slower than --min-motion (0.05"/h by default; 0 turns it off)."""
+    from .motion import min_motion_cut
+    if not len(df):
+        return df
+    df, n = min_motion_cut(df, det, a.min_motion, a.min_motion_nsigma)
+    if a.min_motion:
+        print(f'min motion: dropped {n} linkages slower than {a.min_motion:g}"/h '
+              f'(by more than {a.min_motion_nsigma:g} sigma)', flush=True)
+    return df
+
+
 def _postprocess(df, det, mask, a, B):
-    """chi2 cuts, re-attachment of thinned detections, exclusive de-duplication."""
+    """chi2 cuts, re-attachment of thinned detections, optional minimum-motion cut, exclusive de-duplication."""
     df = _chi2_cut(df, a)
     if len(df) and not mask.all() and a.reattach_arcsec:
         df = purify.reattach(df, det, mask, a.reattach_arcsec, backend=B)
         df = _chi2_cut(df, a)
+    df = _motion(df, det, a)
     if len(df) and not a.keep_overlaps:
         n = len(df)
         df = purify.exclusive(df)
@@ -172,6 +185,27 @@ def cmd_link(a):
     df = _postprocess(df, det, mask, a, B)
     write_result(df, a.output)
     print(f'wrote {len(df)} linkages to {a.output} (chi2 {time.time() - t1:.0f}s, total {time.time() - t0:.0f}s)')
+
+
+def motion_args(g):
+    g.add_argument('--min-motion', type=float, default=0.05, metavar='ARCSEC_PER_H',
+                   help='drop linkages moving slower than this on the sky (static sources); 0 turns the cut off. '
+                        'Bound objects out to 300 au move at least ~0.1"/h; turn it off when looking for '
+                        'objects near their stationary points')
+    g.add_argument('--min-motion-nsigma', type=float, default=3.0,
+                   help='drop only if rate + N sigma is still below --min-motion')
+
+
+def cmd_motion(a):
+    from .motion import min_motion_cut
+    det = read_table(a.detections)
+    df = read_result(a.result, id_dtype=det.obsId.to_numpy().dtype)
+    out, n = min_motion_cut(df, det, a.min_motion, a.min_motion_nsigma)
+    r = out.motion_arcsec_h.values
+    print(f'{len(df)} linkages; median rate {np.nanmedian(r) if len(r) else np.nan:.3g}"/h; '
+          f'{np.sum(r < 0.05)} below 0.05"/h' + (f'; dropped {n}' if a.min_motion else ''))
+    write_result(out, a.output)
+    print(f'wrote {len(out)} linkages to {a.output}')
 
 
 def cmd_simulate(a):
@@ -348,6 +382,7 @@ def build_parser():
                    help='keep linkages with chi2_red below this; a negative value keeps all')
     g.add_argument('--chi2-max-3night', type=float, default=2.0,
                    help='stricter chi2_red limit for linkages spanning exactly 3 nights; a negative value disables')
+    motion_args(g)
     g.add_argument('--keep-overlaps', action='store_true',
                    help='keep linkages that share detections (default: exclusive, best linkage first)')
     g = l.add_argument_group('rolling windows')
@@ -367,6 +402,14 @@ def build_parser():
                         '--progress-interval seconds (log, the auto choice when stderr is a file), or none')
     g.add_argument('--progress-interval', type=float, default=30.0, help='seconds between progress lines in log mode')
     l.set_defaults(func=cmd_link)
+
+    m = sub.add_parser('motion', formatter_class=_Fmt,
+                       help='add apparent sky rates to a result; optionally drop slow (static) linkages')
+    m.add_argument('detections', help='linker input detections')
+    m.add_argument('result', help='output of heliolinc3d-gpu link')
+    m.add_argument('-o', '--output', required=True, help='.csv, .parquet or .pkl')
+    motion_args(m)
+    m.set_defaults(func=cmd_motion)
 
     e = sub.add_parser('evaluate', help='score a result against the truth column obj',
                        formatter_class=_Fmt)

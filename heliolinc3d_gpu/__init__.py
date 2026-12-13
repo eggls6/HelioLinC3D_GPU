@@ -5,6 +5,6 @@ from .synthetic import make_synthetic, evaluate
 from .rolling import rolling, merge_windows, window_starts
 from .purify import exclusive, thin_exposures, reattach
 
-__version__ = '0.2.20'
+__version__ = '0.2.21'
 __all__ = ['Backend', 'HelioLinC', 'hypothesis_grid', 'make_synthetic', 'evaluate', 'rolling', 'merge_windows',
            'window_starts', 'exclusive', 'thin_exposures', 'reattach', '__version__']

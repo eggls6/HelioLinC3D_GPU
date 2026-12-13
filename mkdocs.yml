@@ -132,6 +132,7 @@ nav:
           - χ² refinement: reference/api/chi2.md
           - Rolling windows: reference/api/rolling.md
           - Purity steps: reference/api/purify.md
+          - Sky motion: reference/api/motion.md
           - Progress display: reference/api/progress.md
           - PPDB conversion: reference/api/ppdb.md
           - Findability: reference/api/findability.md

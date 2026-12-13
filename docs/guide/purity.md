@@ -64,3 +64,31 @@ rate below 10⁻⁴: that needs about 30,000 linkages with none mixed.
 
 On the deep-drilling block (nights 60786–60799, up to 200 detections per object and night), 0.2.8 links 86.6 %
 of 187 findable objects with no mixed linkage in 163.
+
+## Static sources and the minimum-motion cut
+
+Stars, galaxies and image-subtraction artefacts that are detected on three nights can link into a linkage that
+does not move. The heliocentric fit then places it far away on an unbound orbit. On the Rubin PPDB detections of
+November 2026 (0.2.16 GPU run, 692 linkages) 173 linkages moved slower than 0.05″/h, most of them at about
+0.002″/h. None of them was a known object, while all 448 identified linkages moved faster.
+
+Could they be distant objects such as TNOs? A bound object still shows parallax from Earth's motion. Along the
+lines of sight of these linkages, the slowest any bound object at 30 to 300 au could move was about 0.1 to 0.3″/h
+(the minimum over all bound velocities, from Earth's velocity at the epoch of the data). The static linkages move
+about 100 times slower than that. Slow real objects do exist, though: an object near its stationary point, or a
+very distant comet. The cut is **on by default at 0.05″/h**; turn it off with `--min-motion 0` when you look
+for such objects.
+
+`link --min-motion RATE` (default 0.05) drops linkages that are slower than `RATE` (″/h) by more than `--min-motion-nsigma`
+(default 3) standard errors, so a slow linkage with a poorly measured rate is kept. The rate is a weighted
+straight-line fit in the tangent plane of each linkage. Every result now has the columns `motion_arcsec_h` and
+`motion_sigma_arcsec_h`, whether the cut is used or not. `heliolinc3d-gpu motion` applies the same cut to an
+existing result:
+
+```bash
+heliolinc3d-gpu motion det.parquet links.parquet -o links_moving.parquet          # 0.05"/h by default
+heliolinc3d-gpu link det.parquet -o links_all.parquet --min-motion 0              # keep static linkages
+```
+
+0.05″/h is about half the slowest rate a bound object at 300 au can have in opposition-like fields. Near the
+stationary points of distant objects the true minimum can be lower; check it for your own fields.

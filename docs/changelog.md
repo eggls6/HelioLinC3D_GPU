@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.21 (2026-12)
+
+- **Minimum-motion cut** for static sources, on by default: `link --min-motion RATE` (″/h; default 0.05,
+  `--min-motion 0` turns it off) with
+  `--min-motion-nsigma` (default 3), and a new command `heliolinc3d-gpu motion` that applies it to an existing
+  result (same default). Every result gets `motion_arcsec_h` and `motion_sigma_arcsec_h`. On the 0.2.16 PPDB run,
+  `--min-motion 0.05` removes 173 of 692 linkages, all unidentified and moving about 0.002″/h, and none of the 448
+  known objects. See [Purity and dense cadence](guide/purity.md#static-sources-and-the-minimum-motion-cut).
+- New module `motion` (`sky_motion`, `min_motion_cut`) and tests in `tests/test_motion.py`.
+
 ## 0.2.20 (2026-12)
 
 - **find_orb export: one observation file per linkage** (`find_orb/obs/<trkSub>.psv`). Selecting one object

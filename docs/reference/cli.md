@@ -1,6 +1,6 @@
 # Command line
 
-Installing the package provides the `heliolinc3d-gpu` command with nine subcommands. The help text below is from version 0.2.20.
+Installing the package provides the `heliolinc3d-gpu` command with ten subcommands. The help text below is from version 0.2.21.
 
 ## heliolinc3d-gpu simulate
 
@@ -92,7 +92,8 @@ usage: heliolinc3d-gpu link [-h] [-o OUTPUT] [--r-min R_MIN] [--r-max R_MAX] [--
                             [--min-samples MIN_SAMPLES] [--min-nights MIN_NIGHTS]
                             [--split-levels SPLIT_LEVELS] [--trim TRIM] [--var-limit VAR_LIMIT]
                             [--chi2-iters CHI2_ITERS] [--chi2-max CHI2_MAX]
-                            [--chi2-max-3night CHI2_MAX_3NIGHT] [--keep-overlaps]
+                            [--chi2-max-3night CHI2_MAX_3NIGHT] [--min-motion ARCSEC_PER_H]
+                            [--min-motion-nsigma MIN_MOTION_NSIGMA] [--keep-overlaps]
                             [--window-nights WINDOW_NIGHTS] [--step-nights STEP_NIGHTS]
                             [--merge {union,subset,exact,none}] [--merge-chi2 MERGE_CHI2]
                             [--device {auto,gpu,cpu}] [--workers WORKERS] [-v]
@@ -162,6 +163,12 @@ clustering and filtering:
   --chi2-max-3night CHI2_MAX_3NIGHT
                         stricter chi2_red limit for linkages spanning exactly 3 nights; a negative
                         value disables (default: 2.0)
+  --min-motion ARCSEC_PER_H
+                        drop linkages moving slower than this on the sky (static sources); 0 turns
+                        the cut off. Bound objects out to 300 au move at least ~0.1"/h; turn it
+                        off when looking for objects near their stationary points (default: 0.05)
+  --min-motion-nsigma MIN_MOTION_NSIGMA
+                        drop only if rate + N sigma is still below --min-motion (default: 3.0)
   --keep-overlaps       keep linkages that share detections (default: exclusive, best linkage
                         first)
 
@@ -191,6 +198,32 @@ execution:
                         or none (default: auto)
   --progress-interval PROGRESS_INTERVAL
                         seconds between progress lines in log mode (default: 30.0)
+```
+
+## heliolinc3d-gpu motion
+
+Adds the apparent sky rate of each linkage to an existing result and drops linkages that do not move
+(static sources; 0.05″/h by default, `--min-motion 0` keeps them). `link` applies the same cut while linking. See
+[Purity and dense cadence](../guide/purity.md#static-sources-and-the-minimum-motion-cut).
+
+```text
+usage: heliolinc3d-gpu motion [-h] -o OUTPUT [--min-motion ARCSEC_PER_H]
+                              [--min-motion-nsigma MIN_MOTION_NSIGMA]
+                              detections result
+
+positional arguments:
+  detections            linker input detections
+  result                output of heliolinc3d-gpu link
+
+options:
+  -h, --help            show this help message and exit
+  -o, --output OUTPUT   .csv, .parquet or .pkl
+  --min-motion ARCSEC_PER_H
+                        drop linkages moving slower than this on the sky (static sources); 0 turns
+                        the cut off. Bound objects out to 300 au move at least ~0.1"/h; turn it
+                        off when looking for objects near their stationary points (default: 0.05)
+  --min-motion-nsigma MIN_MOTION_NSIGMA
+                        drop only if rate + N sigma is still below --min-motion (default: 3.0)
 ```
 
 ## heliolinc3d-gpu evaluate
