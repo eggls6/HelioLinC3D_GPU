@@ -77,3 +77,34 @@ def test_cli_defaults_exclusive(tmp_path):
     ids = [i for s in res.obsIds for i in s.split()]
     assert len(ids) == len(set(ids))
     assert (res.chi2_red < 10).all() and ((res.n_nights > 3) | (res.chi2_red < 2)).all()
+
+
+def test_reattach_keeps_each_linkage_epoch():
+    """Linkages from different rolling windows carry different epochs; the refit must use each one's own
+    (0.2.14 used the first row's epoch for all, which mislabelled the refitted states)."""
+    from heliolinc3d_gpu.propagate import propagate
+    df = hg.make_synthetic(n_mba=25, n_neo=0, false_per_visit=0, seed=4)
+    res = hg.HelioLinC(df).run(hg.hypothesis_grid(1.8, 3.6, 10, 0.006, 5))
+    res = res[res.chi2_red < 10].reset_index(drop=True)
+    mask = np.arange(len(df)) % 3 != 0
+    ids = set(df.obsId.values[mask])
+    cut = res.copy()
+    cut['obsIds'] = [np.array([i for i in o if i in ids]) for o in res.obsIds]
+    cut['n_obs'] = [len(o) for o in cut.obsIds]
+    base = purify.reattach(cut, df, mask)
+    shifted = cut.copy()
+    odd = np.arange(len(cut)) % 2 == 1
+    st = shifted.loc[odd, ['x', 'y', 'z', 'vx', 'vy', 'vz']].values.astype(float)
+    x, v = propagate(np, st[:, :3], st[:, 3:], np.full(odd.sum(), 12.0))
+    shifted.loc[odd, ['x', 'y', 'z', 'vx', 'vy', 'vz']] = np.c_[x, v]
+    shifted.loc[odd, 'epoch'] = shifted.epoch.values[odd] + 12.0
+    back = purify.reattach(shifted, df, mask)
+    key = lambda d: {tuple(sorted(o)): r for r, o in zip(d.itertuples(index=False), d.obsIds)}
+    kb, kk = key(base), key(back)
+    assert set(kb) == set(kk)
+    for k, rb in kb.items():
+        rk = kk[k]
+        s = np.array([[rk.x, rk.y, rk.z, rk.vx, rk.vy, rk.vz]])
+        xb, _ = propagate(np, s[:, :3], s[:, 3:], np.array([rb.epoch - rk.epoch]))
+        assert np.abs(xb[0] - [rb.x, rb.y, rb.z]).max() < 1e-6
+        assert abs(rk.chi2_red - rb.chi2_red) < 1e-3*max(rb.chi2_red, 1)

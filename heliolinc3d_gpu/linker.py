@@ -122,10 +122,16 @@ class HelioLinC:
         ok = xp.isfinite(rP) & xp.isfinite(v).all(axis=1)
         ok &= xp.sum(v*v, axis=1) < 2*GM/xp.where(ok, rP, 1.0)        # admissible: heliocentric bound
         k = xp.nonzero(ok)[0]
+        if k.size < self.min_samples:
+            self.stats['arrows_adm'] += int(k.size)
+            return None
+        xpp, vpp, okp = propagate(xp, Pi[k], v[k], tref - tei[k], return_ok=True)
+        if not bool(okp.all()):                                 # non-converged propagation (NaN): drop
+            j = xp.nonzero(okp)[0]
+            k, xpp, vpp = k[j], xpp[j], vpp[j]
         self.stats['arrows_adm'] += int(k.size)
         if k.size < self.min_samples:
             return None
-        xpp, vpp = propagate(xp, Pi[k], v[k], tref - tei[k])
         return sel[k], xpp, vpp, rhoi[k]
 
     def _conflicted(self, lab_h, sel_h):

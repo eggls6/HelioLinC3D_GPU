@@ -2,6 +2,8 @@
 Levenberg-Marquardt on the 6-D state at t_ref, two-body motion with light-time, per-detection
 station positions. Normal equations are accumulated per cluster with bincount. Clusters drop out of the
 computation as soon as they have converged."""
+import numpy as np
+
 from .backend import bincount
 from .propagate import propagate
 from .constants import GM, C_AU_DAY
@@ -11,15 +13,16 @@ def _predict(xp, S, ci, t, o, tref, lt_iter=2):
     """Predicted unit line of sight. One Kepler propagation to the observation time; the light-time
     offset tau = rho/c is then applied with a second-order Taylor step (error ~ jerk*tau^3 < 1e-11 au)."""
     x, v = S[ci, :3], S[ci, 3:]
-    P0, V0 = propagate(xp, x, v, t - tref)
-    r = xp.sqrt(xp.sum(P0*P0, axis=1))
-    A0 = -GM*P0/(r*r*r)[:, None]
-    P = P0
-    for _ in range(lt_iter):
-        tau = xp.sqrt(xp.sum((P - o)**2, axis=1))/C_AU_DAY
-        P = P0 - tau[:, None]*V0 + (0.5*tau*tau)[:, None]*A0
-    d = P - o
-    return d/xp.sqrt(xp.sum(d*d, axis=1))[:, None]
+    P0, V0 = propagate(xp, x, v, t - tref)         # NaN where a trial state does not propagate
+    with np.errstate(over='ignore', invalid='ignore'):   # finite but absurd trial states; NumPy only
+        r = xp.sqrt(xp.sum(P0*P0, axis=1))
+        A0 = -GM*P0/(r*r*r)[:, None]
+        P = P0
+        for _ in range(lt_iter):
+            tau = xp.sqrt(xp.sum((P - o)**2, axis=1))/C_AU_DAY
+            P = P0 - tau[:, None]*V0 + (0.5*tau*tau)[:, None]*A0
+        d = P - o
+        return d/xp.sqrt(xp.sum(d*d, axis=1))[:, None]
 
 
 def _residuals(xp, S, ci, t, o, e1, e2, sig, tref):

@@ -165,9 +165,11 @@ def reattach(df, det, linked_mask, radius_arcsec=1.0, chi2_iters=30, backend=Non
     ci = np.concatenate([np.full(len(grown[k]), j) for j, k in enumerate(ks)])
     mem = np.concatenate([grown[k] for k in ks])
     S0 = df.loc[ks, ['x', 'y', 'z', 'vx', 'vy', 'vz']].values.astype(float)
-    tref = float(df.epoch.iloc[0])
-    S, chi, dof = chi2mod.refine(xp, xp.asarray(S0), xp.asarray(ci), xp.asarray(u_all[mem]), xp.asarray(t_all[mem]),
-                                 xp.asarray(o_all[mem]), xp.asarray(sig_all[mem]), tref, iters=chi2_iters)
+    # each linkage keeps its own epoch (rolling windows and union arcs differ); refine takes one, so shift times
+    ep = df.epoch.values[ks].astype(float)
+    tt = t_all[mem] - ep[ci]
+    S, chi, dof = chi2mod.refine(xp, xp.asarray(S0), xp.asarray(ci), xp.asarray(u_all[mem]), xp.asarray(tt),
+                                 xp.asarray(o_all[mem]), xp.asarray(sig_all[mem]), 0.0, iters=chi2_iters)
     if xp is not np:
         S, chi, dof = (a.get() for a in (S, chi, dof))
     ids = d.obsId.values

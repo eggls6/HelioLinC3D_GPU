@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.15 (2026-12)
+
+- **No more overflow warnings in the χ² fits.** The Kepler solver (`propagate`) started hyperbolic orbits
+  from the elliptic guess √μ·|α|·Δt. For the wild trial states that a Levenberg-Marquardt step can propose
+  (hyperbolic orbits at hundreds of km/s), that guess is huge, so `cosh`/`sinh` overflowed and the log filled
+  with `RuntimeWarning`s from `propagate.py` and `chi2.py`, mostly during the union refit. The trial was
+  rejected anyway (non-finite χ²), so results were not affected. Now:
+  - hyperbolic rows start from the better of the old guess and Vallado's logarithmic estimate,
+  - the hyperbolic Stumpff branch is capped, so it cannot overflow (also where it is evaluated but not used),
+  - rows that still do not converge come back as NaN (new `return_ok=True` gives the mask) and are rejected or
+    dropped as before, without warnings; the linker drops such arrows explicitly.
+  Ordinary orbits are unchanged to 1e-13 au.
+- **Fix: re-attachment of thinned detections with rolling windows.** `purify.reattach` refitted every grown
+  linkage at the epoch of the first row, but rolling windows and union arcs each have their own epoch. The
+  refit then started from a state at the wrong time: the stored state did not match its `epoch` (off by about
+  0.01 au on Rubin PPDB data), and a fit that did not recover failed the second χ² cut, so that linkage was
+  lost (1 of 1,871 on a 30-night PPDB block with 17 windows). Each linkage now keeps its own epoch.
+- New tests: hyperbolic propagation against RK4, absurd states without warnings, LM with a hopeless start, the
+  propagator on the CuPy stand-in, and re-attachment with mixed epochs. The test suite passes with
+  `-W error::RuntimeWarning`.
+
 ## 0.2.14 (2026-12)
 
 - **Progress with ETA** for `link`: a bar on a terminal, or a line every 30 s when stderr goes to a file. It
