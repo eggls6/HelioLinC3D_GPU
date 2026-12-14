@@ -17,6 +17,7 @@ heliolinc3d-gpu ppdb diasources.csv -o det.parquet --truth ssobjects.csv   # Rub
 heliolinc3d-gpu difi det.parquet linkages.csv          # findable objects, completeness, purity (difi-style)
 heliolinc3d-gpu ades det.parquet linkages.csv --submitter "A. Astronomer" --institution "..."  # SARC check + ADES
 heliolinc3d-gpu link season.csv --window-nights 14 --step-nights 1   # rolling windows for long data sets
+heliolinc3d-gpu pipeline "ppdb/*.parquet" -o run1     # PPDB -> link -> find_orb -> known.csv / new.csv
 ```
 
 ```python
@@ -29,7 +30,7 @@ result = L.run(hg.hypothesis_grid())               # DataFrame sorted by chi2_re
 
 | Path | Contents |
 | --- | --- |
-| `heliolinc3d_gpu/` | The package: `linker`, `tracklets`, `geometry`, `propagate`, `cluster`, `stats`, `chi2`, `backend`, `synthetic`, `rolling`, `ppdb`, `findability`, `sarc`, `ades`, `cli` |
+| `heliolinc3d_gpu/` | The package: `linker`, `tracklets`, `geometry`, `propagate`, `cluster`, `stats`, `chi2`, `backend`, `synthetic`, `rolling`, `ppdb`, `findability`, `sarc`, `ades`, `identify`, `submit`, `orbits`, `findorb`, `pipeline`, `cli` |
 | `tests/` | pytest suite (propagation vs SPICE, DBSCAN vs scikit-learn, end-to-end linking, CLI) |
 | `examples/animation/` | Simulates and links the LSST field shown in the docs animation |
 | `examples/lsst/` | LSST-cadence simulation and evaluation scripts used for validation |

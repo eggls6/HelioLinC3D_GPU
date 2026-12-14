@@ -1,6 +1,6 @@
 # Command line
 
-Installing the package provides the `heliolinc3d-gpu` command with ten subcommands. The help text below is from version 0.2.21.
+Installing the package provides the `heliolinc3d-gpu` command with twelve subcommands. The help text below is from version 0.2.22.
 
 ## heliolinc3d-gpu simulate
 
@@ -455,6 +455,136 @@ options:
                         first trkSub number
 ```
 
+## heliolinc3d-gpu find-orb
+
+Builds find_orb's `fo` from GitHub (`install`), or fits linkages with it in parallel and judges the fits (`fit`).
+See [Pipeline: PPDB to known and new objects](../guide/pipeline.md).
+
+```text
+usage: heliolinc3d-gpu find-orb install [-h] [--prefix PREFIX] [--src SRC] [--update] [--jobs JOBS]
+
+options:
+  -h, --help       show this help message and exit
+  --prefix PREFIX  install directory (bin/, lib/, share/findorb/data/) (default:
+                   ~/.heliolinc3d_gpu/find_orb)
+  --src SRC        source checkouts (default PREFIX/src)
+  --update         git pull existing checkouts first
+  --jobs JOBS      parallel make jobs (default: 4)
+```
+
+```text
+usage: heliolinc3d-gpu find-orb fit [-h] [-o OUTPUT] [--chi2-max CHI2_MAX] [--fo FO] [--fo-data FO_DATA]
+                                    [--workers WORKERS] [--timeout TIMEOUT] [--jpl-eph JPL_EPH]
+                                    [--max-rms MAX_RMS] [--outlier-arcsec OUTLIER_ARCSEC]
+                                    [--max-outliers MAX_OUTLIERS] [--allow-unbound]
+                                    [--trksub-prefix TRKSUB_PREFIX] [--trksub-start TRKSUB_START]
+                                    detections result
+
+positional arguments:
+  detections            detections (from heliolinc3d-gpu ppdb)
+  result                output of heliolinc3d-gpu link
+
+options:
+  -h, --help            show this help message and exit
+  -o, --output OUTPUT   output directory (default: find_orb)
+  --chi2-max CHI2_MAX   only linkages with chi2_red below this (default: 1.6)
+  --fo FO               fo binary (default: the installed one, then fo on PATH)
+  --fo-data FO_DATA     find_orb data directory (default: next to fo, then ~/.find_orb)
+  --workers WORKERS     parallel runs (default: CPUs, at most 8)
+  --timeout TIMEOUT     seconds per run (default: 300)
+  --jpl-eph JPL_EPH     JPL DE ephemeris file
+  --max-rms MAX_RMS     largest RMS residual [arcsec] (default: 0.3)
+  --outlier-arcsec OUTLIER_ARCSEC
+                        residual above which an observation counts as an outlier [arcsec] (if also above 3
+                        sigma) (default: 0.5)
+  --max-outliers MAX_OUTLIERS
+                        largest fraction of outliers in an accepted fit (default: 0.1)
+  --allow-unbound       accept significantly unbound fits (e - 3 sigma_e >= 1)
+  --trksub-prefix TRKSUB_PREFIX
+                        trkSub prefix (default: HL)
+  --trksub-start TRKSUB_START
+                        first trkSub number
+```
+
+## heliolinc3d-gpu pipeline
+
+PPDB tables to known and new objects in one command: conversion, linking, find_orb fits, identification. See
+[Pipeline: PPDB to known and new objects](../guide/pipeline.md).
+
+```text
+usage: heliolinc3d-gpu pipeline [-h] [-o OUTPUT] [--detections DETECTIONS] [--ppdb-args PPDB_ARGS]
+                                [--link-args LINK_ARGS] [--chi2-max CHI2_MAX] [--fo FO] [--fo-data FO_DATA]
+                                [--fo-prefix FO_PREFIX] [--no-install] [--fo-workers FO_WORKERS]
+                                [--fo-timeout FO_TIMEOUT] [--jpl-eph JPL_EPH] [--max-rms MAX_RMS]
+                                [--outlier-arcsec OUTLIER_ARCSEC] [--max-outliers MAX_OUTLIERS]
+                                [--allow-unbound] [--no-identify] [--jpl-all] [--radius RADIUS]
+                                [--per-link PER_LINK] [--mpc-code MPC_CODE]
+                                [--label-fraction LABEL_FRACTION] [--trksub-prefix TRKSUB_PREFIX]
+                                [--trksub-start TRKSUB_START] [--submitter SUBMITTER]
+                                [--institution INSTITUTION] [--force]
+                                [--redo {ppdb,link,find_orb,identify,classify}]
+                                [inputs ...]
+
+positional arguments:
+  inputs                PPDB tables: CSV or parquet files, or parquet dataset directories
+
+options:
+  -h, --help            show this help message and exit
+  -o, --output OUTPUT   output directory (default: pipeline)
+  --detections DETECTIONS
+                        use this linker input (from heliolinc3d-gpu ppdb) instead of converting INPUTS
+  --ppdb-args PPDB_ARGS
+                        extra options for heliolinc3d-gpu ppdb, as one string (default: )
+  --link-args LINK_ARGS
+                        options for heliolinc3d-gpu link, as one string (e.g. "--window-nights 14 --device
+                        gpu") (default: --window-nights 14)
+  --chi2-max CHI2_MAX   fit and report only linkages with chi2_red below this (default: 1.6)
+
+find_orb:
+  --fo FO               find_orb fo binary; default: FO_PREFIX/bin/fo, then fo on PATH
+  --fo-data FO_DATA     find_orb data directory; default: next to fo, then ~/.find_orb
+  --fo-prefix FO_PREFIX
+                        where find_orb is installed if missing (default: ~/.heliolinc3d_gpu/find_orb)
+  --no-install          fail instead of building find_orb when it is missing
+  --fo-workers FO_WORKERS
+                        parallel find_orb runs (default: CPUs, at most 8)
+  --fo-timeout FO_TIMEOUT
+                        seconds per find_orb run (default: 300)
+  --jpl-eph JPL_EPH     JPL DE ephemeris file for find_orb (e.g. linux_p1550p2650.440)
+  --max-rms MAX_RMS     largest find_orb RMS residual [arcsec] (default: 0.3)
+  --outlier-arcsec OUTLIER_ARCSEC
+                        residual above which an observation counts as an outlier [arcsec] (if also above 3
+                        sigma) (default: 0.5)
+  --max-outliers MAX_OUTLIERS
+                        largest fraction of outliers in an accepted fit (default: 0.1)
+  --allow-unbound       accept significantly unbound fits (e - 3 sigma_e >= 1)
+
+identification:
+  --no-identify         no JPL sb_ident look-up (PPDB labels only)
+  --jpl-all             check every linkage with JPL, also those already identified by a PPDB label
+  --radius RADIUS       identification radius [arcsec] (default: 2.0)
+  --per-link PER_LINK   exposures per linkage checked against JPL (default: 1)
+  --mpc-code MPC_CODE   observatory code of the detections (default: X05)
+  --label-fraction LABEL_FRACTION
+                        a PPDB label identifies a linkage if it covers at least this fraction of its
+                        detections (default: 0.9)
+
+output:
+  --trksub-prefix TRKSUB_PREFIX
+                        trkSub prefix of the linkages (default: HL)
+  --trksub-start TRKSUB_START
+                        first trkSub number
+  --submitter SUBMITTER
+                        ADES submitter name in new.psv (default: HelioLinC3D_GPU user)
+  --institution INSTITUTION
+                        ADES institution in new.psv (default: unknown)
+
+re-running:
+  --force               redo every step
+  --redo {ppdb,link,find_orb,identify,classify}
+                        redo this step and the ones after it
+```
+
 ## Examples
 
 ```bash
@@ -475,6 +605,9 @@ heliolinc3d-gpu submit det.parquet links.parquet -o batch1 --submitter "A. Astro
 
 # inputs for find_orb, GRSS and layup, with the linker's orbits as starting guesses
 heliolinc3d-gpu orbits det.parquet links.parquet -o orbits --trksub-prefix AA
+
+# everything in one go: PPDB tables -> linkages -> find_orb -> known.csv, new.csv, rejected.csv
+heliolinc3d-gpu pipeline "ppdb_*.parquet" -o run1 --link-args "--window-nights 14 --device gpu"
 
 # main belt only, fast
 heliolinc3d-gpu link det.parquet -o mba.parquet --r-min 1.8 --r-max 4 --n-r 12 --rdot-max 0.006 --n-rdot 5

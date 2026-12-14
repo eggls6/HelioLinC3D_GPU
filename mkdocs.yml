@@ -108,6 +108,7 @@ nav:
       - Findability and scoring: guide/findability.md
       - Submitting to the MPC: guide/submission.md
       - Orbits and orbit fitters: guide/orbit-fitters.md
+      - "Pipeline: PPDB to known and new objects": guide/pipeline.md
       - Scaling up: guide/scaling.md
   - Data formats:
       - data/index.md
@@ -142,6 +143,8 @@ nav:
           - X05 reports: reference/api/x05.md
           - Submission pipeline: reference/api/submit.md
           - Orbit export: reference/api/orbits.md
+          - find_orb runs: reference/api/findorb.md
+          - PPDB-to-find_orb pipeline: reference/api/pipeline.md
           - Synthetic data: reference/api/synthetic.md
           - Constants: reference/api/constants.md
   - Validation: validation.md

@@ -307,6 +307,21 @@ def cmd_orbits(a):
     print(f'wrote {len(orb)} linkages ({bound} with bound orbits) for {", ".join(a.fitter)} to {a.output}/; '
           f'elements in {a.output}/orbits.csv')
 
+def cmd_find_orb(a):
+    from . import findorb
+    if a.action == 'install':
+        findorb.install(a.prefix, a.src, a.update, a.jobs)
+        return
+    det = read_table(a.detections)
+    res = read_result(a.result, id_dtype=det.obsId.to_numpy().dtype)
+    if a.chi2_max is not None and len(res):
+        res = res[res.chi2_red < a.chi2_max].reset_index(drop=True)
+    tab = findorb.fit(det, res, a.output, a.fo, a.fo_data, a.workers, a.timeout, 'obsIds', a.trksub_prefix,
+                      a.trksub_start, a.jpl_eph, outlier_arcsec=a.outlier_arcsec)
+    tab = findorb.judge(tab, a.max_rms, a.max_outliers, None if a.allow_unbound else 1.0)
+    tab.to_csv(f'{a.output}/find_orb.csv', index=False)
+    print(f'{int(tab.fo_pass.sum())}/{len(tab)} fits pass; table in {a.output}/find_orb.csv')
+
 # ---------------------------------------------------------------------------------------------- parser
 
 class _Fmt(argparse.ArgumentDefaultsHelpFormatter):
@@ -518,6 +533,42 @@ def build_parser():
                    help='trkSub prefix; with the same prefix, start and --chi2-max as `ades --all` the trkSubs match')
     q.add_argument('--trksub-start', type=int, default=0, help='first trkSub number')
     q.set_defaults(func=cmd_orbits)
+
+    q = sub.add_parser('find-orb', formatter_class=_Fmt,
+                       help='build find_orb (install) or fit linkages with it (fit)')
+    fsub = q.add_subparsers(dest='action', required=True)
+    from .findorb import DEFAULT_PREFIX, MAX_RMS, MAX_OUTLIERS, OUTLIER_ARCSEC
+    i = fsub.add_parser('install', formatter_class=_Fmt, help="build find_orb's fo from GitHub (git, make, C++17)")
+    i.add_argument('--prefix', default=DEFAULT_PREFIX, help='install directory (bin/, lib/, share/findorb/data/)')
+    i.add_argument('--src', default=None, help='source checkouts (default PREFIX/src)')
+    i.add_argument('--update', action='store_true', help='git pull existing checkouts first')
+    i.add_argument('--jobs', type=int, default=4, help='parallel make jobs')
+    i.set_defaults(func=cmd_find_orb)
+    f = fsub.add_parser('fit', formatter_class=_Fmt, help='fit linkages with find_orb in parallel and judge the fits')
+    f.add_argument('detections', help='detections (from heliolinc3d-gpu ppdb)')
+    f.add_argument('result', help='output of heliolinc3d-gpu link')
+    f.add_argument('-o', '--output', default='find_orb', help='output directory')
+    f.add_argument('--chi2-max', type=float, default=1.6, help='only linkages with chi2_red below this')
+    f.add_argument('--fo', default=None, help='fo binary (default: the installed one, then fo on PATH)')
+    f.add_argument('--fo-data', default=None, help='find_orb data directory (default: next to fo, then ~/.find_orb)')
+    f.add_argument('--workers', type=int, default=None, help='parallel runs (default: CPUs, at most 8)')
+    f.add_argument('--timeout', type=float, default=300, help='seconds per run')
+    f.add_argument('--jpl-eph', default=None, help='JPL DE ephemeris file')
+    f.add_argument('--max-rms', type=float, default=MAX_RMS, help='largest RMS residual [arcsec]')
+    f.add_argument('--outlier-arcsec', type=float, default=OUTLIER_ARCSEC,
+                   help='residual above which an observation counts as an outlier [arcsec] (if also above 3 sigma)')
+    f.add_argument('--max-outliers', type=float, default=MAX_OUTLIERS,
+                   help='largest fraction of outliers in an accepted fit')
+    f.add_argument('--allow-unbound', action='store_true', help='accept significantly unbound fits (e - 3 sigma_e >= 1)')
+    f.add_argument('--trksub-prefix', default='HL', help='trkSub prefix')
+    f.add_argument('--trksub-start', type=int, default=0, help='first trkSub number')
+    f.set_defaults(func=cmd_find_orb)
+
+    q = sub.add_parser('pipeline', formatter_class=_Fmt,
+                       help='PPDB tables -> linking -> find_orb -> known and new objects, in one command')
+    from . import pipeline
+    pipeline.add_arguments(q)
+    q.set_defaults(func=pipeline.cmd)
     return p
 
 

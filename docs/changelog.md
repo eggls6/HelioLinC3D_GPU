@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.22 (2026-12)
+
+- **New: `heliolinc3d-gpu pipeline`**, from Rubin PPDB tables to known and new objects in one command: PPDB
+  conversion, linking, a find_orb fit of every linkage, identification with PPDB Solar System labels and JPL
+  sb_ident, and a class per linkage (`known`, `known_bad_fit`, `new`, `uncertain`, `rejected`). Writes
+  `report.csv`, `known.csv`, `new.csv`, `rejected.csv`, `new.psv` and `summary.json`; steps are skipped on re-runs
+  when their output exists (`--redo STEP`, `--force`). See
+  [Pipeline: PPDB to known and new objects](guide/pipeline.md).
+- **New: `heliolinc3d-gpu find-orb install`** builds find_orb's `fo` from GitHub into
+  `~/.heliolinc3d_gpu/find_orb` (about a minute; git, make, C++17), and **`find-orb fit`** fits linkages with it in
+  parallel, each run with its own configuration directory. A fit passes with RMS ≤ 0.3″, at most 10 % outliers
+  (residual > 0.5″ and > 3σ) and an orbit that is not significantly unbound (e − 3σ<sub>e</sub> < 1). A fit that fails is retried from find_orb's own initial orbit: starting from
+  the linker's state, find_orb sometimes rejected half of a densely observed short arc (tiny catalogue sigmas) and
+  converged on the rest.
+- New modules `findorb` and `pipeline`; tests in `tests/test_findorb.py` with a stand-in `fo`.
+
 ## 0.2.21 (2026-12)
 
 - **Minimum-motion cut** for static sources, on by default: `link --min-motion RATE` (″/h; default 0.05,
