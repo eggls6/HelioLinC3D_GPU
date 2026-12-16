@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.1 (2026-12)
+
+- Fixed the CI test failures of 0.3.0:
+    - `tests/test_orbits.py::test_export` read the GRSS XML with `pandas.read_xml`, which needs lxml by
+      default. lxml is not a dependency; the test now uses the standard-library parser (`parser='etree'`).
+    - `tests/test_purify.py::test_reattach_keeps_each_linkage_epoch` compared refitted states to 1e-6 au and
+      failed on the GitHub runner by 2.9e-6 au. This was not an epoch error: short arcs (a few nights, 2 to 6
+      degrees of freedom) have nearly flat chi^2 valleys, and there the converged state moves by up to ~1e-4 au
+      with rounding alone (a 1e-12 relative change of the starting state does it) while chi^2 changes by less
+      than 1e-5. The test now compares what the fit determines, the predicted sky positions at the linkage's
+      detections with each state at its own epoch (< 1 mas; rounding gives < 0.1 mas, a wrong epoch label gives
+      degrees), plus chi^2.
+- `pipeline`, `submit`, `find-orb` and the X05 check no longer call `fillna('')` on columns that can be all-NaN
+  floats (a `Pandas4Warning` in pandas 3 that will become an error in pandas 4). New helper `ades.text`.
+
 ## 0.3.0 (2026-12)
 
 - First 0.3 release: rolls up 0.2.23 to 0.2.29 (parallel tracklets on disk, GPU batches and tiles, several GPUs,

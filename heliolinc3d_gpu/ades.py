@@ -26,6 +26,13 @@ ID_COLUMNS = ['permID', 'provID'] + COLUMNS[1:]
 _B36 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
 
+def text(s):
+    """A column as strings with missing values as '' (also for float columns that are all NaN, where
+    `fillna('')` is deprecated in pandas 3 and will raise in pandas 4)."""
+    s = pd.Series(s)
+    return s.astype(object).where(s.notna(), '').astype(str)
+
+
 def trksub(prefix, k, width=8):
     """Tracklet id: `prefix` followed by k in base 36, zero-padded to `width` characters in total."""
     n = width - len(prefix)

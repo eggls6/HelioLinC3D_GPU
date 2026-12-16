@@ -298,7 +298,7 @@ def fit(det, linkages, outdir, fo=None, data=None, workers=None, timeout=300, id
     for c in ('fo_error',):
         if c not in tab:
             tab[c] = ''
-        tab[c] = tab[c].fillna('')
+        tab[c] = ades.text(tab[c])
     tab.to_csv(os.path.join(outdir, 'find_orb.csv'), index=False)
     log(f'find_orb: {int(tab.fo_ok.sum())}/{len(tab)} linkages fitted with {workers} workers in '
         f'{time.time() - t0:.0f} s')

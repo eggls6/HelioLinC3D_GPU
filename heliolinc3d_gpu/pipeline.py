@@ -208,9 +208,9 @@ def run(a, log=print, fetch=None):
                      fo.drop(columns='trkSub').reset_index(drop=True),
                      ident.drop(columns='trkSub').reset_index(drop=True)], axis=1)
     jpl = rep.jpl_known.astype(bool)
-    lab = rep.ppdb_label.fillna('').astype(str) != ''
+    lab = ades.text(rep.ppdb_label) != ''
     rep['known'] = jpl | lab
-    rep['known_name'] = np.where(jpl, rep.jpl_name.fillna('').astype(str), rep.ppdb_label.fillna('').astype(str))
+    rep['known_name'] = np.where(jpl, ades.text(rep.jpl_name), ades.text(rep.ppdb_label))
     rep['known_source'] = np.where(jpl & lab, 'jpl+ppdb', np.where(jpl, 'jpl', np.where(lab, 'ppdb', '')))
     rep['known_uncertain'] = ~rep.known & ((rep.jpl_matched.fillna(0) > 0) | rep.jpl_conflict.fillna(False).astype(bool))
     rep = classify(rep)

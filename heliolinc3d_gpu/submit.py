@@ -80,7 +80,8 @@ def run(det, linkages, outdir, submitter=None, institution=None, measurers=(), f
             rep[c] = pd.Series(chk[c].values, index=sub.index).reindex(rep.index)
         rep[f'{x}_reported'] = rep[f'{x}_reported'].fillna(False).astype(bool)
         rep[f'{x}_same_dates'] = rep[f'{x}_same_dates'].fillna(False).astype(bool)
-        rep[[f'{x}_submissions', 'discovery_stn']] = rep[[f'{x}_submissions', 'discovery_stn']].fillna('')
+        for c in (f'{x}_submissions', 'discovery_stn'):
+            rep[c] = ades.text(rep[c])
         subs.to_csv(os.path.join(outdir, f'{x}_submissions.csv'), index=False)
         log(f'{mpc_code}: {int(rep[f"{x}_reported"].sum())} known linkages already reported by {mpc_code}, '
             f'{int(rep[f"{x}_same_dates"].sum())} in submissions spanning the same dates')

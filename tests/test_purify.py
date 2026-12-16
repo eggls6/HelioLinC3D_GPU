@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 
 import heliolinc3d_gpu as hg
-from heliolinc3d_gpu import purify
+from heliolinc3d_gpu import chi2, purify
 from heliolinc3d_gpu.cli import main
 
 
@@ -102,9 +102,18 @@ def test_reattach_keeps_each_linkage_epoch():
     key = lambda d: {tuple(sorted(o)): r for r, o in zip(d.itertuples(index=False), d.obsIds)}
     kb, kk = key(base), key(back)
     assert set(kb) == set(kk)
+    # Compare what the fit determines: the predicted sky positions at the linkage's own detections, each state
+    # evaluated at its own epoch. The states themselves are not compared: short arcs (a few nights, dof 2-6)
+    # have nearly flat chi^2 valleys, where the converged state moves by up to ~1e-4 au with rounding alone
+    # (a 1e-12 relative change of the start does it) while chi^2 changes by < 1e-5, so the CI runner and a
+    # laptop disagree at the 1e-6 au level. A wrong epoch label (the 0.2.14 bug) moves the prediction by
+    # degrees here; rounding moves it by < 0.1 mas.
+    det = df.set_index('obsId')
     for k, rb in kb.items():
         rk = kk[k]
-        s = np.array([[rk.x, rk.y, rk.z, rk.vx, rk.vy, rk.vz]])
-        xb, _ = propagate(np, s[:, :3], s[:, 3:], np.array([rb.epoch - rk.epoch]))
-        assert np.abs(xb[0] - [rb.x, rb.y, rb.z]).max() < 1e-6
+        d = det.loc[list(k)]
+        t, o, ci = d.time.values, d[['x_obs', 'y_obs', 'z_obs']].values, np.zeros(len(d), np.int64)
+        pb = chi2._predict(np, np.array([[rb.x, rb.y, rb.z, rb.vx, rb.vy, rb.vz]]), ci, t, o, rb.epoch)
+        pk = chi2._predict(np, np.array([[rk.x, rk.y, rk.z, rk.vx, rk.vy, rk.vz]]), ci, t, o, rk.epoch)
+        assert np.degrees(np.linalg.norm(pb - pk, axis=1).max())*3.6e6 < 1.0      # mas; sigma is 100 mas
         assert abs(rk.chi2_red - rb.chi2_red) < 1e-3*max(rb.chi2_red, 1)

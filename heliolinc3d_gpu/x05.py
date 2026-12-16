@@ -24,7 +24,7 @@ import urllib.request
 import numpy as np
 import pandas as pd
 
-from . import __version__
+from . import __version__, ades
 
 SBX_URL = 'https://sbx.dirac.dev'
 USER_AGENT = f'HelioLinC3D_GPU/{__version__}'
@@ -204,7 +204,7 @@ def check_linkages(linkages, det, stn='X05', since=None, client=None, ids_column
     Returns (linkages with the added columns, the station's submissions table)."""
     from astropy.time import Time
     out = linkages.reset_index(drop=True).copy()
-    des = out[designation_column].fillna('').astype(str) if designation_column in out else pd.Series([''] * len(out))
+    des = ades.text(out[designation_column]) if designation_column in out else pd.Series([''] * len(out))
     rep, subs = station_reports(des[des != ''].unique(), stn, since, client)
     rep = rep.set_index('designation')
     pos = pd.Index(det.obsId.values)
