@@ -141,13 +141,13 @@ def cmd_link(a):
         df = rolling(linked, a.window_nights, a.step_nights, hyps, a.chi2_iters,
                      a.chi2_max if a.chi2_max is not None and a.chi2_max >= 0 else None, a.merge, a.merge_chi2,
                      backend=B, workers=a.workers, verbose=a.verbose, progress=a.progress,
-                     progress_interval=a.progress_interval, **kw)
+                     progress_interval=a.progress_interval, tracklet_workers=a.tracklet_workers, **kw)
         df = _postprocess(df, det, mask, a, B)
         write_result(df, a.output)
         print(f'wrote {len(df)} linkages to {a.output} (total {time.time() - t0:.0f}s)')
         return
     if B.gpu or a.workers <= 1:
-        L = HelioLinC(linked, backend=B, **kw)
+        L = HelioLinC(linked, backend=B, tracklet_workers=a.tracklet_workers, **kw)
         print(f'{B}: {L.ntracklets} tracklets in {L.t_tracklets:.1f}s; {len(hyps)} hypotheses', flush=True)
         cands = []
         nc = 0
@@ -165,6 +165,12 @@ def cmd_link(a):
         if not mask.all():
             fd, tmp = tempfile.mkstemp(suffix='.pkl'); os.close(fd)
             linked.to_pickle(tmp); path = tmp
+        from .tracklets import night_tracklets
+        t_tr = time.time()
+        pairs = night_tracklets(linked, kw.get('tracklet_kw'), kw.get('cross_station', False),
+                                kw.get('max_baseline', 0.0), workers=a.tracklet_workers)
+        print(f'tracklets: {len(pairs)} in {time.time() - t_tr:.0f}s, shared by all processes', flush=True)
+        kw = dict(kw, tracklets=pairs)
         try:
             with get_context('spawn').Pool(a.workers, initializer=_init, initargs=(path, kw)) as pool:
                 cands = []
@@ -373,6 +379,9 @@ def build_parser():
     g.add_argument('--dtmax', type=float, help='max pair separation [day]; 2 h if unset')
     g.add_argument('--ratemax-deg', type=float, help='max rate [deg/day]; 3 if unset')
     g.add_argument('--ratemin-deg', type=float, help='min rate [deg/day]; 0.001 if unset')
+    g.add_argument('--tracklet-workers', type=int, default=0,
+                   help='processes for building tracklets, one night per task (0: all CPUs); with --window-nights '
+                        'the tracklets of every night are built once and reused by all windows')
     g.add_argument('--thin-gap', type=float, default=30.0,
                    help='deep-drilling thinning: window [min] in which at most --thin-repeats exposures of one '
                         'field are linked; 0 keeps all')

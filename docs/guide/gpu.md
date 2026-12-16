@@ -32,7 +32,7 @@ heliolinc3d-gpu link det.csv --device gpu      # or auto (default) / cpu
 
 | Stage | GPU |
 | --- | --- |
-| Tracklet building (KD-tree, once per window) | no, CPU |
+| Tracklet building (KD-tree, once per night, parallel over nights) | no, CPU |
 | Rate cut, projection, light time, radial ODE | yes |
 | Universal-variable propagation | yes |
 | Grid-hash neighbour search, connected components | yes |

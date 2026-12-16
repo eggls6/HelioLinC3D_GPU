@@ -1,0 +1,70 @@
+import numpy as np
+import pandas as pd
+
+from heliolinc3d_gpu.tracklets import make_tracklets, window_tracklets, _night_pairs_kdtree
+from heliolinc3d_gpu.ppdb import static_sources, convert
+
+
+def _dense(seed=1, nights=2, expos=12, n=300):
+    rng = np.random.default_rng(seed)
+    U, T, N = [], [], []
+    for night in range(nights):
+        for e in range(expos):
+            t = 60000 + night + 0.05 + e*0.006
+            ra = np.radians(10 + (e % 3)*0.4) + rng.normal(0, 0.004, n)
+            dec = np.radians(5) + rng.normal(0, 0.004, n)
+            U.append(np.stack([np.cos(dec)*np.cos(ra), np.cos(dec)*np.sin(ra), np.sin(dec)], 1))
+            T.append(t + rng.uniform(0, 5e-7, n))          # per-detector midpoints differ by < 0.1 s
+            N.append(np.full(n, night))
+    u = np.vstack(U); t = np.concatenate(T); night = np.concatenate(N)
+    return u, t, night, np.zeros(len(t), np.int64), np.zeros((len(t), 3))
+
+
+def _brute(u, t, night, station, obs, **kw):
+    out = []
+    for k in np.unique(night):
+        idx = np.flatnonzero(night == k)
+        p = _night_pairs_kdtree(u[idx], t[idx], station[idx], obs[idx], dtmin=5/1440, dtmax=2/24, ratemax_deg=3.0,
+                                ratemin_deg=1e-3, cross_station=False, max_baseline=0.0, rho_floor=0.05)
+        out.append(idx[p])
+    return {tuple(x) for x in np.vstack(out)}
+
+
+def test_exposure_pairing_matches_radius_search():
+    u, t, night, st, o = _dense()
+    p = make_tracklets(u, t, night, st, o)
+    assert len(p) > 1000
+    assert {tuple(x) for x in p} == _brute(u, t, night, st, o)
+    assert (t[p[:, 1]] > t[p[:, 0]]).all()
+    assert (np.lexsort((p[:, 1], p[:, 0])) == np.arange(len(p))).all()
+
+
+def test_parallel_nights_same_pairs():
+    u, t, night, st, o = _dense(nights=3, expos=6, n=150)
+    assert (make_tracklets(u, t, night, st, o, workers=2) == make_tracklets(u, t, night, st, o)).all()
+
+
+def test_window_tracklets_reindexes():
+    u, t, night, st, o = _dense(nights=3, expos=6, n=100)
+    p = make_tracklets(u, t, night, st, o)
+    rows = np.flatnonzero(night >= 1)
+    w = window_tracklets(p, rows)
+    sub = make_tracklets(u[rows], t[rows], night[rows], st[rows], o[rows])
+    assert (w == sub).all()
+
+
+def test_static_sources_by_id_and_position():
+    det = pd.DataFrame({'RA': [10, 10 + 0.5/3600, 20, 30, 30, 40.0], 'DEC': [0.0]*6,
+                        'night': [1, 2, 1, 1, 1, 3],
+                        'diaObjectId': pd.array([7, 7, 8, pd.NA, pd.NA, 9], dtype='Int64')})
+    assert static_sources(det, 2, 'id').tolist() == [True, True, False, False, False, False]
+    assert static_sources(det, 2, 'position').tolist() == [True, True, False, False, False, False]
+    assert static_sources(det, 3, 'position').sum() == 0
+
+
+def test_zero_ssobjectid_is_unassociated():
+    df = pd.DataFrame({'diaSourceId': [1, 2, 3], 'midpointMjdTai': [61000.1, 61000.2, 61000.3],
+                       'ra': [1.0, 2, 3], 'dec': [0.0, 0, 0], 'ssObjectId': [0, 55, 0], 'diaObjectId': [12, 0, 0]})
+    out = convert(df)
+    assert out.obj.isna().tolist() == [True, False, True]
+    assert out.diaObjectId.isna().tolist() == [False, True, True]

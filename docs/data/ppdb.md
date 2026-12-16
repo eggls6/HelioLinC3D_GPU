@@ -91,6 +91,18 @@ astropy's built-in ephemeris.
 | Dipoles (`isDipole`) | kept | `--drop-dipoles` |
 | Signal to noise (`snr`) | no cut | `--min-snr` |
 | Real/bogus score (`reliability`) | no cut | `--min-reliability` |
+| Static sources: seen at the same place on N or more nights | kept | `--static-nights N` (with `--static-match`, `--static-radius`) |
+
+`ssObjectId` and `diaObjectId` of 0 mean "not associated" and become missing values, so unassociated detections
+do not share one truth label.
+
+**Static sources.** A moving object does not return to the same position on another night, so a source seen at one
+place on two or more nights is a variable star, a transient or an artifact. `--static-nights 2` drops all of them.
+`--static-match id` groups detections by `diaObjectId` (Rubin's own association); `position` counts the nights with
+a detection within `--static-radius` (1″) and works on any input; `auto` (default) uses `diaObjectId` when present.
+The filter runs over all input files together, after the other cuts. Detections associated with a known Solar
+System object carry `ssObjectId` and no `diaObjectId`, so `id` matching never drops them. Use it on DP2 and other
+large DiaSource tables, where static sources make up much of the data and most of the tracklets.
 
 A cut skips columns that the table does not have, and a missing value passes. Duplicate `obsId`s are dropped. The
 converter prints how many rows each cut removed.

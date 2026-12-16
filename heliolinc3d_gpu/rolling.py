@@ -1,5 +1,6 @@
 """Rolling linking windows over a long data set: link every window of `window_nights` consecutive nights,
 shifted by `step_nights`, and merge the linkages that overlapping windows find more than once."""
+import os
 import time
 
 import numpy as np
@@ -11,6 +12,7 @@ from . import geometry as ge
 from . import chi2 as chi2mod
 from .propagate import propagate
 from .progress import Progress
+from .tracklets import night_tracklets, window_tracklets
 
 
 def window_starts(nights, window_nights=14, step_nights=1):
@@ -28,16 +30,21 @@ def window_starts(nights, window_nights=14, step_nights=1):
 
 
 def link_window(detections, start, window_nights, hypotheses, backend=None, chi2_iters=100, chi2_max=None,
-                callback=None, **linker_kw):
+                callback=None, tracklets=None, **linker_kw):
     """Link the detections of one window. Returns the ranked linkages with `window_start`, `window_end`.
 
     `callback(stage, done, total, info)`, if given, is called after every hypothesis (stage 'hypotheses') and
     every fit iteration (stage 'chi2').
+    `tracklets`: pairs of positional indices into `detections` built once for all windows (`night_tracklets`);
+    the window takes its share of them instead of pairing its nights again.
     """
     night = detections.night.values
-    sub = detections[(night >= start) & (night < start + window_nights)]
+    rows = np.flatnonzero((night >= start) & (night < start + window_nights))
+    sub = detections.iloc[rows]
     if sub.night.nunique() < linker_kw.get('min_nights', 3):
         return pd.DataFrame()
+    if tracklets is not None:
+        linker_kw = dict(linker_kw, tracklets=window_tracklets(tracklets, rows))
     L = HelioLinC(sub, backend=backend, **linker_kw)
     cands = []
     with np.errstate(all='ignore'):
@@ -179,21 +186,23 @@ def union_refit(detections, df, merge_chi2=10.0, chi2_iters=100, backend=None, p
 
 
 _DET = None
+_PAIRS = None
 
 
-def _init(det):
-    global _DET
-    _DET = det
+def _init(det, pairs=None):
+    global _DET, _PAIRS
+    _DET, _PAIRS = det, pairs
 
 
 def _run_window(args):
     start, window_nights, hyps, chi2_iters, chi2_max, kw = args
-    return link_window(_DET, start, window_nights, hyps, Backend(False), chi2_iters, chi2_max, **kw)
+    return link_window(_DET, start, window_nights, hyps, Backend(False), chi2_iters, chi2_max, tracklets=_PAIRS,
+                       **kw)
 
 
 def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_iters=100, chi2_max=None,
             merge='union', merge_chi2=10.0, backend=None, workers=1, verbose=False, progress=None,
-            progress_interval=30.0, **linker_kw):
+            progress_interval=30.0, tracklet_workers=0, **linker_kw):
     """Link a long data set in rolling windows.
 
     Every window spans `window_nights` consecutive `night` labels and is shifted by `step_nights`.
@@ -216,6 +225,8 @@ def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_i
         progress: progress display with ETA on stderr: 'auto', 'bar', 'log' or None/'off'. Counts windows; in a
             single process it also follows the hypotheses and the fit inside the current window.
         progress_interval: seconds between lines in 'log' mode.
+        tracklet_workers: processes for building the tracklets of all nights once, before the windows
+            (0: all CPUs). Every window then reuses the pairs of its nights.
         **linker_kw: passed to `HelioLinC` (cr, light_time, cross_station, ...).
 
     Returns:
@@ -223,9 +234,20 @@ def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_i
         `n_windows`, plus `n_merged` for merge='union', sorted by chi2_red.
     """
     hyps = list(hypotheses) if hypotheses is not None else hypothesis_grid()
+    detections = detections.reset_index(drop=True)
     starts = window_starts(detections.night.values, window_nights, step_nights)
     B = backend or Backend()
     t0 = time.time()
+    linker_kw.pop('tracklets', None)
+    linker_kw.pop('tracklet_workers', None)
+    nw = tracklet_workers if tracklet_workers and tracklet_workers > 0 else (os.cpu_count() or 1)
+    nn = detections.night.nunique()
+    with Progress(nn, f'tracklets ({nw} processes)', progress, interval=progress_interval, unit='nights') as tb:
+        pairs = night_tracklets(detections, linker_kw.get('tracklet_kw'), linker_kw.get('cross_station', False),
+                                linker_kw.get('max_baseline', 0.0), workers=nw,
+                                callback=lambda k, n: tb.update(k, f'{k}/{n} nights'))
+    print(f'tracklets: {len(pairs)} from {len(detections)} detections in {nn} nights '
+          f'({time.time() - t0:.0f}s, {nw} processes); reused by every window', flush=True)
     jobs = [(s, window_nights, hyps, chi2_iters, chi2_max, linker_kw) for s in starts]
     bar = Progress(len(starts), 'windows', progress, interval=progress_interval, unit='windows')
     nlink = 0
@@ -239,14 +261,14 @@ def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_i
                 what = f'hyp {done}/{total}, {info}' if stage == 'hypotheses' else info
                 bar.update(n + frac, f'{head}: {what}; {nlink} linkages so far')
             results.append(link_window(detections, s, window_nights, hyps, B, chi2_iters, chi2_max,
-                                       callback=cb if bar.enabled else None, **linker_kw))
+                                       callback=cb if bar.enabled else None, tracklets=pairs, **linker_kw))
             nlink += len(results[-1])
             bar.update(n + 1, f'{head} done; {nlink} linkages so far', force=bar.mode == 'bar')
             if verbose:
                 bar.write(f'{head}: {len(results[-1])} linkages, {time.time() - t0:.0f}s')
     else:
         from multiprocessing import get_context
-        with get_context('spawn').Pool(workers, initializer=_init, initargs=(detections,)) as pool:
+        with get_context('spawn').Pool(workers, initializer=_init, initargs=(detections, pairs)) as pool:
             results = []
             for n, r in enumerate(pool.imap(_run_window, jobs)):
                 results.append(r)

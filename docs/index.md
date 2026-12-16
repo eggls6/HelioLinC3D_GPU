@@ -60,7 +60,7 @@ flowchart LR
 
     ---
 
-    Pairs are built once per window. Each hypothesis then keeps only the pairs that could be bound to the Sun
+    Pairs are built once per night, in parallel, and shared by all rolling windows. Each hypothesis then keeps only the pairs that could be bound to the Sun
     at its distance, using a conservative rate bound.
 
 -   :material-chart-bell-curve: **χ² ranking**

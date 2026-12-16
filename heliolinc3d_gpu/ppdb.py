@@ -12,7 +12,7 @@ position. This module adds everything `HelioLinC` needs:
 
 It also removes detections that cannot be real moving objects (negative difference-image sources, withdrawn
 sources, centroid failures, saturated or cosmic-ray centres), and optionally applies SNR, reliability and dipole
-cuts.
+cuts, and a static-source filter (`static_sources`: sources seen at one position on several nights).
 
 Usage, from the command line::
 
@@ -39,9 +39,11 @@ FLAG_COLUMNS = ('centroid_flag', 'glint_trail', 'pixelFlags_saturatedCenter', 'p
 
 #: optional per-detection columns copied to the output when present
 DEFAULT_KEEP = ('diaSourceId', 'visit', 'detector', 'band', 'psfMag', 'psfMagErr', 'snr', 'reliability',
-                'trailLength', 'ssObjectId', 'midpointMjdTai', 'raErr', 'decErr', 'ra_dec_Cov')
+                'trailLength', 'ssObjectId', 'diaObjectId', 'midpointMjdTai', 'raErr', 'decErr', 'ra_dec_Cov')
 
-_ID_COLUMNS = ('diaSourceId', 'ssObjectId', 'visit')
+_ID_COLUMNS = ('diaSourceId', 'ssObjectId', 'diaObjectId', 'visit')
+#: id columns where 0 means "not associated" (DP2 and the PPDB write 0 instead of NULL)
+_ZERO_IS_NONE = ('ssObjectId', 'diaObjectId')
 
 _NEEDED = {'midpointMjdTai', 'ra', 'dec', 'raErr', 'decErr', 'ra_dec_Cov', 'obsid', 'obssubid', 'processing', 'diaSourceId', 'designation',
            'isNegative', 'isDipole', 'timeWithdrawnMjdTai', *FLAG_COLUMNS, *DEFAULT_KEEP}
@@ -106,6 +108,51 @@ def _as_int(s):
         v = txt.fillna('0').to_numpy(dtype=str).astype(np.int64)       # exact for 19-digit ids
         return pd.Series(v, index=s.index) if not na.any() else pd.Series(pd.arrays.IntegerArray(v, na), index=s.index)
     return s                                                            # not exact integers: keep as given
+
+
+def _id_or_none(s):
+    """Integer id column; for ssObjectId/diaObjectId, 0 (not associated) becomes missing."""
+    v = _as_int(s)
+    if s.name in _ZERO_IS_NONE and (v.dtype.kind in 'iu' or str(v.dtype) == 'Int64') and (v == 0).any():
+        v = v.astype('Int64').mask(v == 0)
+    return v
+
+
+def static_sources(det, min_nights=2, match='auto', radius_arcsec=1.0):
+    """Detections of sources seen on at least `min_nights` different nights at the same place.
+
+    A moving object does not come back to the same position on another night, so these are variable stars,
+    transients and artifacts. match='id' groups detections by `diaObjectId` (Rubin's own association, ~1");
+    match='position' counts the nights with a detection within `radius_arcsec` of each detection (any data);
+    'auto' uses `diaObjectId` when the column is present and filled, else positions. Detections without a
+    diaObjectId (e.g. those associated with a known Solar System object) are never static under match='id'.
+
+    Returns a boolean array, True for static detections.
+    """
+    n = len(det)
+    night = det.night.values.astype(np.int64)
+    if match == 'auto':
+        match = 'id' if 'diaObjectId' in det and det.diaObjectId.notna().any() else 'position'
+    if match == 'id':
+        oid = pd.array(det.diaObjectId, dtype='Int64')
+        has = ~np.asarray(oid.isna())
+        g = pd.DataFrame({'o': np.asarray(oid[has], dtype=np.int64), 'n': night[has]}).drop_duplicates()
+        nn = g.groupby('o').size()
+        static = np.zeros(n, bool)
+        static[has] = pd.Index(nn.index[nn >= min_nights]).get_indexer(np.asarray(oid[has], dtype=np.int64)) >= 0
+        return static
+    if match != 'position':
+        raise ValueError(f'match must be auto, id or position, not {match!r}')
+    import scipy.spatial as sc
+    ra, dec = np.radians(det.RA.values.astype(float)), np.radians(det.DEC.values.astype(float))
+    u = np.stack([np.cos(dec)*np.cos(ra), np.cos(dec)*np.sin(ra), np.sin(dec)], 1)
+    p = sc.cKDTree(u).query_pairs(2*np.sin(np.radians(radius_arcsec/3600)/2), output_type='ndarray')
+    p = p[night[p[:, 0]] != night[p[:, 1]]]
+    # distinct nights per detection: its own plus those of its neighbours
+    i = np.concatenate([np.arange(n), p[:, 0], p[:, 1]])
+    k = np.concatenate([night, night[p[:, 1]], night[p[:, 0]]])
+    g = pd.DataFrame({'i': i, 'k': k}).drop_duplicates()
+    return np.bincount(g.i.values, minlength=n) >= min_nights
 
 
 def _blank_to_na(s):
@@ -217,10 +264,10 @@ def convert(df, *, id_column='auto', min_snr=None, min_reliability=None, drop_ne
     if 'designation' in d:
         out['obj'] = _blank_to_na(d.designation).values
     elif 'ssObjectId' in d and id_column != 'ssObjectId':
-        out['obj'] = _as_int(d.ssObjectId).values
+        out['obj'] = _id_or_none(d.ssObjectId).values
     for c in keep:
         if c in d and c not in out and c != id_column:
-            out[c] = (_as_int(d[c]) if c in _ID_COLUMNS else d[c]).values
+            out[c] = (_id_or_none(d[c]) if c in _ID_COLUMNS else d[c]).values
     return out.reset_index(drop=True)
 
 
@@ -292,10 +339,13 @@ def write_table(df, path):
         df.to_csv(path, index=False)
 
 
-def convert_files(paths, output, chunksize=1_000_000, verbose=True, truth=None, truth_radius=1.0, **kw):
+def convert_files(paths, output, chunksize=1_000_000, verbose=True, truth=None, truth_radius=1.0,
+                  static_nights=0, static_match='auto', static_radius=1.0, **kw):
     """Convert PPDB files into one HelioLinC detection file (.parquet recommended, or .csv).
 
     `truth`: optional list of PPDB Solar System tables used to label detections (`attach_truth`).
+    `static_nights`: if > 0, drop static sources seen on this many nights or more (`static_sources` with
+    `static_match` and `static_radius` [arcsec]), over all input files together.
     """
     t0 = _time.time()
     stats, parts, nin = {}, [], 0
@@ -313,6 +363,10 @@ def convert_files(paths, output, chunksize=1_000_000, verbose=True, truth=None, 
     dup = det.obsId.duplicated()
     stats['duplicate obsId'] = int(dup.sum())
     det = det[~dup].sort_values(['time', 'obsId']).reset_index(drop=True)
+    if static_nights and static_nights > 0:
+        st = static_sources(det, static_nights, static_match, static_radius)
+        stats[f'static (seen on >= {static_nights} nights)'] = int(st.sum())
+        det = det[~st].reset_index(drop=True)
     for c in _ID_COLUMNS:   # nullable ints -> plain int64 when complete (parquet/CSV friendly)
         if c in det and str(det[c].dtype) == 'Int64' and det[c].notna().all():
             det[c] = det[c].astype(np.int64)
@@ -386,6 +440,13 @@ def add_arguments(p):
                    help='PPDB Solar System tables (visit, ra, dec, designation) that label detections as known '
                         'objects in a truth column obj, for findability and scoring')
     p.add_argument('--truth-radius', type=float, default=1.0, help='match radius for --truth [arcsec]')
+    p.add_argument('--static-nights', type=int, default=0,
+                   help='drop static sources seen at the same place on this many nights or more (2 is a good '
+                        'choice for DP2); 0 keeps them')
+    p.add_argument('--static-match', choices=('auto', 'id', 'position'), default='auto',
+                   help='how a static source is recognised: id = same diaObjectId, position = within '
+                        '--static-radius; auto = id when diaObjectId is present')
+    p.add_argument('--static-radius', type=float, default=1.0, help='match radius for --static-match position [arcsec]')
     p.add_argument('--chunksize', type=int, default=1_000_000, help='rows read at a time')
 
 
@@ -396,7 +457,8 @@ def run(a):
                   truth_radius=a.truth_radius, product=a.product, id_column=a.id_column, min_snr=a.min_snr,
                   min_reliability=a.min_reliability, drop_negative=not a.keep_negative,
                   drop_dipoles=a.drop_dipoles, drop_flagged=not a.keep_flagged, sigma_floor=a.sigma_floor,
-                  sigma_default=a.sigma_default, site=tuple(a.site), ephemeris=a.ephemeris)
+                  sigma_default=a.sigma_default, site=tuple(a.site), ephemeris=a.ephemeris,
+                  static_nights=a.static_nights, static_match=a.static_match, static_radius=a.static_radius)
 
 
 def main(argv=None):

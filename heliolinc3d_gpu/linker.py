@@ -44,12 +44,15 @@ class HelioLinC:
         tref: reference epoch [MJD]. Default: middle of the window.
         split_levels: a cluster that holds two different detections from one exposure cannot be a single
             object; it is clustered again with half the radius, up to this many times (0 disables).
+        tracklets: precomputed (m, 2) pairs of positional indices into `detections` (e.g. from
+            `tracklets.window_tracklets`); built here with `make_tracklets` if None.
+        tracklet_workers: processes over nights for `make_tracklets` (0: all CPUs).
     """
 
     def __init__(self, detections, backend=None, cr=0.002, min_samples=3, min_nights=3, tscale=None,
                  rho_scaled_radius=True, light_time=True, sc_iter=2, roots=(1, -1),
                  mean_state_var_limit=None, trim=0.25, tracklet_kw=None, cross_station=False,
-                 max_baseline=0.0, tref=None, split_levels=3):
+                 max_baseline=0.0, tref=None, split_levels=3, tracklets=None, tracklet_workers=1):
         self.B = backend or Backend()
         xp = self.xp = self.B.xp
         d = detections.reset_index(drop=True)
@@ -72,7 +75,11 @@ class HelioLinC:
         self.expo = np.unique(np.stack([st, np.round(d.time.values*864000).astype(np.int64)], 1), axis=0,
                               return_inverse=True)[1].ravel()
         t0 = time.time()
-        p = make_tracklets(u, t, self.night, st, o, cross_station=cross_station, max_baseline=max_baseline, **(tracklet_kw or {}))
+        if tracklets is None:
+            p = make_tracklets(u, t, self.night, st, o, cross_station=cross_station, max_baseline=max_baseline,
+                               workers=tracklet_workers, **(tracklet_kw or {}))
+        else:
+            p = np.asarray(tracklets, dtype=np.int64).reshape(-1, 2)
         self.t_tracklets = time.time() - t0
         self.ntracklets = len(p)
         # device arrays

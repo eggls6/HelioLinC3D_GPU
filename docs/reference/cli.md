@@ -1,6 +1,6 @@
 # Command line
 
-Installing the package provides the `heliolinc3d-gpu` command with twelve subcommands. The help text below is from version 0.2.22.
+Installing the package provides the `heliolinc3d-gpu` command with twelve subcommands. The help text below is from version 0.2.23.
 
 ## heliolinc3d-gpu simulate
 
@@ -31,24 +31,23 @@ Converts Rubin PPDB detections into the input format. See [Rubin PPDB data](../d
 
 ```text
 usage: heliolinc3d-gpu ppdb [-h] [-o OUTPUT] [--id-column ID_COLUMN] [--min-snr MIN_SNR]
-                            [--min-reliability MIN_RELIABILITY] [--keep-negative] [--drop-dipoles]
-                            [--keep-flagged] [--sigma-floor SIGMA_FLOOR]
-                            [--sigma-default SIGMA_DEFAULT] [--site LON LAT HEIGHT]
-                            [--ephemeris EPHEMERIS] [--product PRODUCT]
-                            [--truth TRUTH [TRUTH ...]] [--truth-radius TRUTH_RADIUS]
+                            [--min-reliability MIN_RELIABILITY] [--keep-negative] [--drop-dipoles] [--keep-flagged]
+                            [--sigma-floor SIGMA_FLOOR] [--sigma-default SIGMA_DEFAULT] [--site LON LAT HEIGHT]
+                            [--ephemeris EPHEMERIS] [--product PRODUCT] [--truth TRUTH [TRUTH ...]]
+                            [--truth-radius TRUTH_RADIUS] [--static-nights STATIC_NIGHTS]
+                            [--static-match {auto,id,position}] [--static-radius STATIC_RADIUS]
                             [--chunksize CHUNKSIZE]
                             inputs [inputs ...]
 
 positional arguments:
-  inputs                PPDB tables: CSV (.csv, .csv.gz) or parquet files, or parquet dataset
-                        directories (globs allowed)
+  inputs                PPDB tables: CSV (.csv, .csv.gz) or parquet files, or parquet dataset directories (globs
+                        allowed)
 
 options:
   -h, --help            show this help message and exit
   -o, --output OUTPUT   output .parquet or .csv (default: detections.parquet)
   --id-column ID_COLUMN
-                        column used as obsId; auto: obsid if present, else diaSourceId (default:
-                        auto)
+                        column used as obsId; auto: obsid if present, else diaSourceId (default: auto)
   --min-snr MIN_SNR     drop detections with snr below this; no cut if unset
   --min-reliability MIN_RELIABILITY
                         drop detections with reliability below this; no cut if unset
@@ -56,24 +55,30 @@ options:
   --drop-dipoles        drop dipole sources
   --keep-flagged        keep sources with centroid/pixel flags set
   --sigma-floor SIGMA_FLOOR
-                        systematic error added in quadrature [arcsec]; 0.05 gives chi2_red ~ 1 on
-                        Rubin PPDB data (default: 0.05)
+                        systematic error added in quadrature [arcsec]; 0.05 gives chi2_red ~ 1 on Rubin PPDB data
+                        (default: 0.05)
   --sigma-default SIGMA_DEFAULT
                         sigma where raErr/decErr are missing [arcsec] (default: 0.1)
   --site LON LAT HEIGHT
-                        observatory east longitude [deg], latitude [deg], height [m] (default:
-                        [-70.749417, -30.244639, 2663.0])
+                        observatory east longitude [deg], latitude [deg], height [m] (default: [-70.749417,
+                        -30.244639, 2663.0])
   --ephemeris EPHEMERIS
-                        astropy ephemeris: builtin, or de440 (downloads a kernel) (default:
-                        builtin)
-  --product PRODUCT     Rubin data product for the ADES obsSubID LSST-<product>-<diaSourceId>,
-                        e.g. DP2-DS (default: AP-DS)
+                        astropy ephemeris: builtin, or de440 (downloads a kernel) (default: builtin)
+  --product PRODUCT     Rubin data product for the ADES obsSubID LSST-<product>-<diaSourceId>, e.g. DP2-DS (default:
+                        AP-DS)
   --truth TRUTH [TRUTH ...]
-                        PPDB Solar System tables (visit, ra, dec, designation) that label
-                        detections as known objects in a truth column obj, for findability and
-                        scoring
+                        PPDB Solar System tables (visit, ra, dec, designation) that label detections as known objects
+                        in a truth column obj, for findability and scoring
   --truth-radius TRUTH_RADIUS
                         match radius for --truth [arcsec] (default: 1.0)
+  --static-nights STATIC_NIGHTS
+                        drop static sources seen at the same place on this many nights or more (2 is a good choice for
+                        DP2); 0 keeps them
+  --static-match {auto,id,position}
+                        how a static source is recognised: id = same diaObjectId, position = within --static-radius;
+                        auto = id when diaObjectId is present (default: auto)
+  --static-radius STATIC_RADIUS
+                        match radius for --static-match position [arcsec] (default: 1.0)
   --chunksize CHUNKSIZE
                         rows read at a time (default: 1000000)
 ```
@@ -81,23 +86,19 @@ options:
 ## heliolinc3d-gpu link
 
 ```text
-usage: heliolinc3d-gpu link [-h] [-o OUTPUT] [--r-min R_MIN] [--r-max R_MAX] [--n-r N_R]
-                            [--rdot-max RDOT_MAX] [--n-rdot N_RDOT] [--roots {1,-1} [{1,-1} ...]]
-                            [--tref TREF] [--no-light-time] [--sc-iter SC_ITER] [--dtmin DTMIN]
-                            [--dtmax DTMAX] [--ratemax-deg RATEMAX_DEG]
-                            [--ratemin-deg RATEMIN_DEG] [--thin-gap THIN_GAP]
-                            [--thin-repeats THIN_REPEATS] [--reattach-arcsec REATTACH_ARCSEC]
-                            [--cross-station] [--max-baseline MAX_BASELINE]
-                            [--rho-floor RHO_FLOOR] [--cr CR] [--fixed-radius] [--tscale TSCALE]
-                            [--min-samples MIN_SAMPLES] [--min-nights MIN_NIGHTS]
+usage: heliolinc3d-gpu link [-h] [-o OUTPUT] [--r-min R_MIN] [--r-max R_MAX] [--n-r N_R] [--rdot-max RDOT_MAX]
+                            [--n-rdot N_RDOT] [--roots {1,-1} [{1,-1} ...]] [--tref TREF] [--no-light-time]
+                            [--sc-iter SC_ITER] [--dtmin DTMIN] [--dtmax DTMAX] [--ratemax-deg RATEMAX_DEG]
+                            [--ratemin-deg RATEMIN_DEG] [--tracklet-workers TRACKLET_WORKERS] [--thin-gap THIN_GAP]
+                            [--thin-repeats THIN_REPEATS] [--reattach-arcsec REATTACH_ARCSEC] [--cross-station]
+                            [--max-baseline MAX_BASELINE] [--rho-floor RHO_FLOOR] [--cr CR] [--fixed-radius]
+                            [--tscale TSCALE] [--min-samples MIN_SAMPLES] [--min-nights MIN_NIGHTS]
                             [--split-levels SPLIT_LEVELS] [--trim TRIM] [--var-limit VAR_LIMIT]
-                            [--chi2-iters CHI2_ITERS] [--chi2-max CHI2_MAX]
-                            [--chi2-max-3night CHI2_MAX_3NIGHT] [--min-motion ARCSEC_PER_H]
-                            [--min-motion-nsigma MIN_MOTION_NSIGMA] [--keep-overlaps]
+                            [--chi2-iters CHI2_ITERS] [--chi2-max CHI2_MAX] [--chi2-max-3night CHI2_MAX_3NIGHT]
+                            [--min-motion ARCSEC_PER_H] [--min-motion-nsigma MIN_MOTION_NSIGMA] [--keep-overlaps]
                             [--window-nights WINDOW_NIGHTS] [--step-nights STEP_NIGHTS]
-                            [--merge {union,subset,exact,none}] [--merge-chi2 MERGE_CHI2]
-                            [--device {auto,gpu,cpu}] [--workers WORKERS] [-v]
-                            [--progress {auto,bar,log,off}]
+                            [--merge {union,subset,exact,none}] [--merge-chi2 MERGE_CHI2] [--device {auto,gpu,cpu}]
+                            [--workers WORKERS] [-v] [--progress {auto,bar,log,off}]
                             [--progress-interval PROGRESS_INTERVAL]
                             detections
 
@@ -129,13 +130,16 @@ tracklets:
                         max rate [deg/day]; 3 if unset
   --ratemin-deg RATEMIN_DEG
                         min rate [deg/day]; 0.001 if unset
-  --thin-gap THIN_GAP   deep-drilling thinning: window [min] in which at most --thin-repeats
-                        exposures of one field are linked; 0 keeps all (default: 30.0)
+  --tracklet-workers TRACKLET_WORKERS
+                        processes for building tracklets, one night per task (0: all CPUs); with --window-nights the
+                        tracklets of every night are built once and reused by all windows
+  --thin-gap THIN_GAP   deep-drilling thinning: window [min] in which at most --thin-repeats exposures of one field
+                        are linked; 0 keeps all (default: 30.0)
   --thin-repeats THIN_REPEATS
                         exposures of one field linked per --thin-gap window (default: 3)
   --reattach-arcsec REATTACH_ARCSEC
-                        add thinned detections back to linkages whose orbit passes within this
-                        [arcsec]; 0 disables (default: 1.0)
+                        add thinned detections back to linkages whose orbit passes within this [arcsec]; 0 disables
+                        (default: 1.0)
   --cross-station       also pair detections of different stations
   --max-baseline MAX_BASELINE
                         max station separation [au]
@@ -151,51 +155,45 @@ clustering and filtering:
   --min-nights MIN_NIGHTS
                         minimum distinct nights per linkage (default: 3)
   --split-levels SPLIT_LEVELS
-                        re-cluster clusters holding two detections of one exposure with half the
-                        radius, up to this many times (default: 3)
+                        re-cluster clusters holding two detections of one exposure with half the radius, up to this
+                        many times (default: 3)
   --trim TRIM           tail fraction trimmed from the mean state (default: 0.25)
   --var-limit VAR_LIMIT
                         max cluster position spread [au^2]; no limit if unset
   --chi2-iters CHI2_ITERS
                         maximum Levenberg-Marquardt iterations (default: 100)
-  --chi2-max CHI2_MAX   keep linkages with chi2_red below this; a negative value keeps all
-                        (default: 10.0)
+  --chi2-max CHI2_MAX   keep linkages with chi2_red below this; a negative value keeps all (default: 10.0)
   --chi2-max-3night CHI2_MAX_3NIGHT
-                        stricter chi2_red limit for linkages spanning exactly 3 nights; a negative
-                        value disables (default: 2.0)
+                        stricter chi2_red limit for linkages spanning exactly 3 nights; a negative value disables
+                        (default: 2.0)
   --min-motion ARCSEC_PER_H
-                        drop linkages moving slower than this on the sky (static sources); 0 turns
-                        the cut off. Bound objects out to 300 au move at least ~0.1"/h; turn it
-                        off when looking for objects near their stationary points (default: 0.05)
+                        drop linkages moving slower than this on the sky (static sources); 0 turns the cut off. Bound
+                        objects out to 300 au move at least ~0.1"/h; turn it off when looking for objects near their
+                        stationary points (default: 0.05)
   --min-motion-nsigma MIN_MOTION_NSIGMA
                         drop only if rate + N sigma is still below --min-motion (default: 3.0)
-  --keep-overlaps       keep linkages that share detections (default: exclusive, best linkage
-                        first)
+  --keep-overlaps       keep linkages that share detections (default: exclusive, best linkage first)
 
 rolling windows:
   --window-nights WINDOW_NIGHTS
-                        link in rolling windows of this many nights; one window over all data if
-                        unset
+                        link in rolling windows of this many nights; one window over all data if unset
   --step-nights STEP_NIGHTS
                         shift between rolling windows [nights] (default: 1)
   --merge {union,subset,exact,none}
-                        combine windows: join overlapping linkages into refitted arcs (union),
-                        drop contained subsets (subset), drop repeated sets (exact), or keep all
-                        (default: union)
+                        combine windows: join overlapping linkages into refitted arcs (union), drop contained subsets
+                        (subset), drop repeated sets (exact), or keep all (default: union)
   --merge-chi2 MERGE_CHI2
-                        merging only among linkages below this chi2_red; joined arcs must also fit
-                        below it (default: 10.0)
+                        merging only among linkages below this chi2_red; joined arcs must also fit below it (default:
+                        10.0)
 
 execution:
   --device {auto,gpu,cpu}
                         array backend (default: auto)
-  --workers WORKERS     CPU processes: over hypotheses, or over windows when rolling (ignored on
-                        GPU) (default: 1)
+  --workers WORKERS     CPU processes: over hypotheses, or over windows when rolling (ignored on GPU) (default: 1)
   -v, --verbose         extra per-window and per-hypothesis lines
   --progress {auto,bar,log,off}
-                        progress with ETA on stderr: a bar on a terminal (auto), a line every
-                        --progress-interval seconds (log, the auto choice when stderr is a file),
-                        or none (default: auto)
+                        progress with ETA on stderr: a bar on a terminal (auto), a line every --progress-interval
+                        seconds (log, the auto choice when stderr is a file), or none (default: auto)
   --progress-interval PROGRESS_INTERVAL
                         seconds between progress lines in log mode (default: 30.0)
 ```

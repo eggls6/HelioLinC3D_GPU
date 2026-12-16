@@ -13,8 +13,8 @@ and for precise data.
 
 ## 1. Tracklets, once
 
-Detection pairs from the same night and the same station are found once per window, with a KD-tree on unit
-vectors. The default limits follow the paper: 5 min to 2 h apart, at 0.001 to 3 deg/day.
+Detection pairs from the same night and the same station are found once per night, exposure pair by exposure
+pair with a KD-tree on unit vectors, in parallel over nights. The default limits follow the paper: 5 min to 2 h apart, at 0.001 to 3 deg/day.
 See [tracklets](../guide/tracklets.md).
 
 Each hypothesis then applies a cheap, vectorised cut to this fixed list. Write \(\hat u\) for a unit line of
@@ -90,7 +90,7 @@ sorted by \(\chi^2/\mathrm{dof}\). See [ranking](../guide/ranking.md).
 
 | Stage | Device | Notes |
 | --- | --- | --- |
-| Reading data, tracklets | CPU | Once per window; KD-tree. |
+| Reading data, tracklets | CPU | Once per night, parallel over nights; KD-tree. |
 | Per-hypothesis cut, projection, propagation, clustering, statistics | `xp` (GPU or CPU) | Everything inside the hypothesis loop. |
 | Grouping cluster members into detection sets | CPU | Small arrays. |
 | χ² fit | `xp` | All candidates in one batch. |

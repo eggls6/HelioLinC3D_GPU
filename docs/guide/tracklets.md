@@ -1,7 +1,12 @@
 # Tracklets
 
 Tracklets are pairs of detections \((i, j)\), with \(t_i < t_j\), from the same `night`. They are built once, when
-`HelioLinC` is constructed, with a KD-tree on unit vectors. This runs on the CPU.
+`HelioLinC` is constructed, on the CPU. Since 0.2.23 the search goes exposure pair by exposure pair: for two
+exposures of one night that are between `dtmin` and `dtmax` apart and whose footprints can hold a pair, a KD-tree
+query finds the pairs within the largest rate times their time difference. Neighbours in the same exposure, which
+dominate a plain radius search in dense fields, are never visited. Nights run in parallel
+(`--tracklet-workers`, all CPUs by default; `tracklet_workers` in the API). With `--window-nights` the tracklets of
+all nights are built once, before the first window, and every window reuses those of its nights.
 
 | Keyword (`tracklet_kw`) | CLI | Default | Meaning |
 | --- | --- | --- | --- |

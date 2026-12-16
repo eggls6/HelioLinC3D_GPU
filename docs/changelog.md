@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.23 (2026-12)
+
+- **Faster tracklets for large surveys.** Pairs are now searched exposure pair by exposure pair, with the search
+  radius set by the largest rate times that pair's time difference, so neighbours in the same exposure are never
+  visited. Nights are paired in parallel (`link --tracklet-workers`, all CPUs by default). With `--window-nights`
+  the tracklets of every night are built once and reused by all windows; before, every window paired its nights
+  again on one core (each night up to 14 times with 14-night windows). On a DP2 run with 2.4 million detections
+  per night, 0.2.22 spent hours on one core in the first window before the GPU started. The pairs are identical
+  to 0.2.22 (tested against the old radius search). With `--workers` on the CPU, the tracklets are built once
+  and shared by the processes instead of once per process.
+- **Static-source filter in `ppdb`** (and so in `pipeline --ppdb-args`): `--static-nights N` drops sources seen at
+  the same place on N or more nights, by `diaObjectId` or by position (`--static-match`, `--static-radius`). Off by
+  default; use `--static-nights 2` on DP2. See [Rubin PPDB data](data/ppdb.md).
+- `ppdb`: `ssObjectId` and `diaObjectId` of 0 (not associated, as in DP2) are now missing values. Before, every
+  unassociated DP2 detection got the truth label 0. `diaObjectId` is kept in the output.
+- New functions `tracklets.night_tracklets`, `tracklets.window_tracklets`, `ppdb.static_sources`; `HelioLinC`
+  takes precomputed `tracklets=` and `tracklet_workers=`. Tests in `tests/test_tracklets.py`.
+
 ## 0.2.22 (2026-12)
 
 - **New: `heliolinc3d-gpu pipeline`**, from Rubin PPDB tables to known and new objects in one command: PPDB
