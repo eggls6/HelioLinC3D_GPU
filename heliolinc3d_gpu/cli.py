@@ -410,7 +410,7 @@ def build_parser():
     g.add_argument('--ratemax-deg', type=float, help='max rate [deg/day]; 3 if unset')
     g.add_argument('--ratemin-deg', type=float, help='min rate [deg/day]; 0.001 if unset')
     g.add_argument('--batch-pairs', default='auto',
-                   help='tracklets per GPU batch in each hypothesis: auto = half of the free GPU memory (as CuPy '
+                   help='tracklets per GPU batch in each hypothesis: auto = a quarter of the free GPU memory (as CuPy '
                         'reports it) at ~2 kB per tracklet; a number; or 0 for all at once')
     g.add_argument('--rate-range', type=float, nargs=2, metavar=('MIN', 'MAX'), default=None,
                    help='tracklet rate range [deg/day]; 0.001 3 if unset (same as --ratemin-deg/--ratemax-deg)')

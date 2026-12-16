@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.27 (2026-12)
+
+- **No more GPU out-of-memory aborts on dense data.** With several tracklet batches, the admissible arrows of each
+  batch are moved to host memory instead of piling up on the GPU (a DP2 window with 3 billion tracklets ran out
+  of 47 GB in `propagate`). The arrows of one hypothesis are clustered in one piece when they fit in half of the
+  free GPU memory, otherwise in overlapping slabs along their position coordinate of largest spread (overlap 10
+  clustering radii); a slab that still runs out of memory is cut in two. On synthetic surveys, slabs of 20 arrows
+  find the same objects as one piece, also with simulated out-of-memory errors on the CuPy shim. Slabs are counted
+  in `stats['tiles']`.
+- `--batch-pairs auto` now uses a quarter of the free GPU memory (was half), leaving room for the arrows.
+- `HelioLinC.max_arrows` caps the arrows clustered at once (default: from free GPU memory). Tests in
+  `tests/test_tiles.py`.
+
 ## 0.2.26 (2026-12)
 
 - **Shared, memory-mapped data for worker processes.** With `--workers N` or `--gpus`, the tracklets of every rate

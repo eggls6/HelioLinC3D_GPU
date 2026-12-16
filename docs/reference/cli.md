@@ -1,6 +1,6 @@
 # Command line
 
-Installing the package provides the `heliolinc3d-gpu` command with twelve subcommands. The help text below is from version 0.2.26.
+Installing the package provides the `heliolinc3d-gpu` command with twelve subcommands. The help text below is from version 0.2.27.
 
 ## heliolinc3d-gpu simulate
 
@@ -132,7 +132,7 @@ tracklets:
   --ratemin-deg RATEMIN_DEG
                         min rate [deg/day]; 0.001 if unset
   --batch-pairs BATCH_PAIRS
-                        tracklets per GPU batch in each hypothesis: auto = half of the free GPU memory (as CuPy
+                        tracklets per GPU batch in each hypothesis: auto = a quarter of the free GPU memory (as CuPy
                         reports it) at ~2 kB per tracklet; a number; or 0 for all at once (default: auto)
   --rate-range MIN MAX  tracklet rate range [deg/day]; 0.001 3 if unset (same as --ratemin-deg/--ratemax-deg)
   --rate-bands RATE_BANDS

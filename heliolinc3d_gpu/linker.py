@@ -18,9 +18,11 @@ from .progress import Progress, resolve_mode
 #: device memory per tracklet in one batch of a hypothesis [bytes]: pair arrays, the gathered detection
 #: vectors, projections and propagation temporaries (about 1-1.7 kB measured with NumPy; with a margin)
 BYTES_PER_PAIR = 2000
+#: device memory per arrow for clustering [bytes]: 6-D states, indices, grid keys and sort buffers (with a margin)
+BYTES_PER_ARROW = 400
 
 
-def auto_batch_pairs(backend, fraction=0.5, cpu_default=10_000_000):
+def auto_batch_pairs(backend, fraction=0.25, cpu_default=10_000_000):
     """Tracklets per batch: `fraction` of the free GPU memory at `BYTES_PER_PAIR`; `cpu_default` on the CPU."""
     try:
         free = backend.free_bytes()
@@ -63,8 +65,8 @@ class HelioLinC:
         tracklets: precomputed (m, 2) pairs of positional indices into `detections` (e.g. from
             `tracklets.window_tracklets`); built here with `make_tracklets` if None.
         tracklet_workers: processes over nights for `make_tracklets` (0: all CPUs).
-        batch_pairs: tracklets processed per batch in each hypothesis; 'auto' (default) sizes batches to half
-            of the free GPU memory at about 2 kB per tracklet (10 million on the CPU); None or 0: all at once.
+        batch_pairs: tracklets processed per batch in each hypothesis; 'auto' (default) sizes batches to a
+            quarter of the free GPU memory at about 2 kB per tracklet (10 million on the CPU); None or 0: all at once.
             With more tracklets than one batch, the pairs stay in host memory and go to the device batch by
             batch, so device memory for the per-hypothesis arrays is bounded by the batch, not by the number of
             tracklets. Results do not depend on it.
@@ -113,7 +115,8 @@ class HelioLinC:
         self.batch = int(batch_pairs) if batch_pairs and batch_pairs < len(p) else max(len(p), 1)
         self.nbatches = -(-len(p)//self.batch) if len(p) else 0
         self._dev = self._pair_batch(0, len(p)) if self.nbatches == 1 else None   # one batch: keep on device
-        self.stats = dict(arrows_eval=0, arrows_adm=0, t_hyp=0.0, splits=0)
+        self.stats = dict(arrows_eval=0, arrows_adm=0, t_hyp=0.0, splits=0, tiles=0, skipped=0)
+        self.max_arrows = None          # arrows clustered at once on the GPU; None: from free memory
 
     # ---------------------------------------------------------------------------------------------
     def _pair_batch(self, s, e):
@@ -150,13 +153,16 @@ class HelioLinC:
             if a is not None:
                 k, xpp, vpp, rk = a
                 parts.append((sel[k] + s, xpp, vpp, rk))
+            if self._dev is None and self.B.gpu and parts:      # several batches: keep arrows in host memory
+                parts[-1] = tuple(self.B.host(q) for q in parts[-1])
         n = sum(int(q[0].size) for q in parts)
         self.stats['arrows_adm'] += n
         if n < self.min_samples:
             return None
         if len(parts) == 1:
             return parts[0]
-        return tuple(xp.concatenate([q[c] for q in parts]) for c in range(4))
+        cat = np.concatenate if isinstance(parts[0][0], np.ndarray) else xp.concatenate
+        return tuple(cat([q[c] for q in parts]) for c in range(4))
 
     def _arrow_batch(self, i, j, rr, rd, r0, rdot0, GMr, root):
         """Arrows of the tracklets (i, j): indices into the batch of the admissible ones, their state at tref and
@@ -238,6 +244,12 @@ class HelioLinC:
     def link_hypothesis(self, r0, rdot0):
         """Candidate linkages of one hypothesis (both roots).
 
+        On the GPU, the arrows are clustered in one piece when they fit in half of the free device memory
+        (`BYTES_PER_ARROW` each). Otherwise they are cut into slabs along the coordinate of largest spread of their
+        positions at tref, each slab extended by 10 clustering radii on both sides so that a cluster lies whole in
+        at least one slab, and the slabs are clustered one after another; a slab that still runs out of memory is
+        cut in two again. Duplicates from the overlaps are removed by `merge`. Counted in `stats['tiles']`.
+
         Returns:
             list of tuples (detection indices, mean state, position spread, velocity spread, r0, rdot0,
             root, scale-free tightness). Pass lists from several hypotheses or processes to `merge`.
@@ -250,42 +262,108 @@ class HelioLinC:
                 continue
             sel, X3, V3, rho = a
             # rho-scaled clustering radius: cr * min(1, median topocentric range of this hypothesis' arrows)
-            X6 = xp.concatenate([X3, V3*self.tscale], axis=1)
-            eps = self.cr*(min(1.0, float(xp.median(rho))) if self.rho_scaled else 1.0)
+            med = float(np.median(rho)) if isinstance(rho, np.ndarray) else float(xp.median(rho))
+            eps = self.cr*(min(1.0, med) if self.rho_scaled else 1.0)
+            cap = self._arrow_capacity()
+            if cap is None or len(sel) <= cap:
+                try:
+                    out.extend(self._cluster(*(xp.asarray(q) for q in (sel, X3, V3)), eps, r0, rdot0, root))
+                    continue
+                except MemoryError:
+                    self._free_device()
+                    cap = max(self.min_samples, len(sel)//2)
+            h = tuple(self.B.host(q) for q in (sel, X3, V3))
+            del sel, X3, V3, rho, a
+            self._free_device()
+            out.extend(self._cluster_tiled(*h, eps, r0, rdot0, root, cap, 0))
+        return out
+
+    def _free_device(self):
+        if self.B.gpu:
             try:
-                lab = dbscan(self.B, X6, eps, self.min_samples)
-                if self.split_levels:
-                    lab = self._split(X6, lab, sel, eps)
+                import cupy as cp
+                cp.get_default_memory_pool().free_all_blocks()
+            except Exception:
+                pass
+
+    def _arrow_capacity(self):
+        """Arrows clustered at once: `max_arrows`, or half of the free GPU memory; None (no limit) on the CPU."""
+        if self.max_arrows is not None:
+            return self.max_arrows
+        if not self.B.gpu:
+            return None
+        self._free_device()
+        try:
+            return max(1000, int(0.5*self.B.free_bytes()/BYTES_PER_ARROW))
+        except Exception:
+            return None
+
+    def _cluster_tiled(self, sel, X3, V3, eps, r0, rdot0, root, cap, depth):
+        """Cluster host arrows in overlapping slabs of at most about `cap` arrows each."""
+        xp = self.xp
+        n = len(sel)
+        if n <= cap or depth > 12:   # fits, or no further cutting
+            try:
+                return self._cluster(xp.asarray(sel), xp.asarray(X3), xp.asarray(V3), eps, r0, rdot0, root)
             except MemoryError:
-                self.stats['skipped'] = self.stats.get('skipped', 0) + 1
+                self._free_device()
+                if depth > 12 or n < 2*self.min_samples:
+                    self.stats['skipped'] += 1
+                    return []
+                cap = n//2
+        ax = int(np.argmax(X3.max(axis=0) - X3.min(axis=0)))
+        x = X3[:, ax]
+        order = np.argsort(x, kind='stable')
+        k = -(-n//cap)
+        cuts = x[order[np.linspace(0, n - 1, k + 1).astype(np.int64)]]
+        halo = 10*eps
+        out = []
+        for i in range(k):
+            lo, hi = cuts[i] - halo, cuts[i + 1] + halo
+            m = np.flatnonzero((x >= lo) & (x <= hi))
+            if len(m) < self.min_samples:
                 continue
-            m = xp.nonzero(lab >= 0)[0]
-            if m.size == 0:
-                continue
-            lab_m = lab[m]; ncl = int(lab_m.max()) + 1
-            S = xp.concatenate([X3[m], V3[m]], axis=1)
-            mean, var, cnt = trimmed_mean_var(xp, S, lab_m, ncl, self.trim)
-            var_pos = xp.sqrt(xp.sum(var[:, :3]**2, axis=1)); var_vel = xp.sqrt(xp.sum(var[:, 3:]**2, axis=1))
-            # membership on host (small): observations per cluster, night count
-            lab_h = self.B.host(lab_m); sel_h = self.B.host(sel[m])
-            pij = self.p_host[sel_h]
-            mean_h, vp_h, vv_h = self.B.host(mean), self.B.host(var_pos), self.B.host(var_vel)
-            # unique detections and distinct nights of every cluster with array operations: a Python loop over
-            # clusters (thousands per hypothesis on dense data) cost more than the GPU work itself
-            nd, nspan = len(self.night), self.night_span
-            key = np.unique(np.repeat(lab_h, 2)*nd + pij.ravel())     # (cluster, detection), sorted
-            kl, kd = key//nd, key % nd
-            nn = np.bincount(np.unique(kl*nspan + self.night0[kd])//nspan, minlength=ncl)
-            ok = nn >= self.min_nights
-            if self.var_limit is not None:
-                ok &= ~(vp_h > self.var_limit)
-            keep = ok[kl]
-            kl, kd = kl[keep], kd[keep]
-            if kl.size == 0:
-                continue
-            cuts = np.flatnonzero(np.diff(kl)) + 1
-            for L, ids in zip(kl[np.r_[0, cuts]].tolist(), np.split(kd, cuts)):
-                out.append((ids, mean_h[L], vp_h[L], vv_h[L], r0, rdot0, root, vp_h[L]/eps**2))
+            self.stats['tiles'] += 1
+            # a slab that cannot shrink (a dense pile within one halo) is tried as a whole once
+            out.extend(self._cluster_tiled(sel[m], X3[m], V3[m], eps, r0, rdot0, root, cap,
+                                           depth + 1 if len(m) < n else 99))
+        return out
+
+    def _cluster(self, sel, X3, V3, eps, r0, rdot0, root):
+        """Clusters of one set of arrows (device arrays) -> candidate tuples."""
+        xp = self.xp
+        out = []
+        X6 = xp.concatenate([X3, V3*self.tscale], axis=1)
+        lab = dbscan(self.B, X6, eps, self.min_samples)
+        if self.split_levels:
+            lab = self._split(X6, lab, sel, eps)
+        m = xp.nonzero(lab >= 0)[0]
+        if m.size == 0:
+            return out
+        lab_m = lab[m]; ncl = int(lab_m.max()) + 1
+        S = xp.concatenate([X3[m], V3[m]], axis=1)
+        mean, var, cnt = trimmed_mean_var(xp, S, lab_m, ncl, self.trim)
+        var_pos = xp.sqrt(xp.sum(var[:, :3]**2, axis=1)); var_vel = xp.sqrt(xp.sum(var[:, 3:]**2, axis=1))
+        # membership on host (small): observations per cluster, night count
+        lab_h = self.B.host(lab_m); sel_h = self.B.host(sel[m])
+        pij = self.p_host[sel_h]
+        mean_h, vp_h, vv_h = self.B.host(mean), self.B.host(var_pos), self.B.host(var_vel)
+        # unique detections and distinct nights of every cluster with array operations: a Python loop over
+        # clusters (thousands per hypothesis on dense data) cost more than the GPU work itself
+        nd, nspan = len(self.night), self.night_span
+        key = np.unique(np.repeat(lab_h, 2)*nd + pij.ravel())     # (cluster, detection), sorted
+        kl, kd = key//nd, key % nd
+        nn = np.bincount(np.unique(kl*nspan + self.night0[kd])//nspan, minlength=ncl)
+        ok = nn >= self.min_nights
+        if self.var_limit is not None:
+            ok &= ~(vp_h > self.var_limit)
+        keep = ok[kl]
+        kl, kd = kl[keep], kd[keep]
+        if kl.size == 0:
+            return out
+        cuts = np.flatnonzero(np.diff(kl)) + 1
+        for L, ids in zip(kl[np.r_[0, cuts]].tolist(), np.split(kd, cuts)):
+            out.append((ids, mean_h[L], vp_h[L], vv_h[L], r0, rdot0, root, vp_h[L]/eps**2))
         return out
 
     def run(self, hypotheses, chi2_iters=100, verbose=False, progress=None, progress_interval=30.0):

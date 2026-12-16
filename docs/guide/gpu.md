@@ -48,11 +48,14 @@ clusters.
 - **FP64.** Everything runs in double precision. Data-centre GPUs (A100, H100) have full FP64 throughput.
   Consumer GPUs run FP64 at 1/32 to 1/64 of FP32, so expect much smaller gains there.
 - **Memory.** Each hypothesis works through the tracklets in batches (`link --batch-pairs`, default `auto`):
-  half of the free GPU memory, as CuPy reports it, at about 2 kB per tracklet, so a 40 GB card takes batches of
-  roughly 10 million. With more tracklets than one batch, the pairs stay in host memory and go to the GPU batch
-  by batch; the results do not depend on the batch size. The `link` output names the GPU and the batch size.
-  What still has to fit at once is the admissible arrows of one hypothesis (about 100 bytes each, for clustering)
-  and the detections of a window. Neighbour search in clustering is done in chunks of 2 million candidate pairs.
+  a quarter of the free GPU memory, as CuPy reports it, at about 2 kB per tracklet, so a 40 GB card takes
+  batches of roughly 5 million. With more tracklets than one batch, the pairs stay in host memory and go to the
+  GPU batch by batch, and the admissible arrows of every batch are moved to host memory as well; the results do
+  not depend on the batch size. The `link` output names the GPU and the batch size. The arrows of one hypothesis
+  are then clustered in one piece if they fit in half of the free GPU memory (about 400 bytes each), otherwise
+  in slabs along their position coordinate of largest spread, each widened by 10 clustering radii so that every
+  cluster lies whole in at least one slab; a slab that still runs out of memory is cut in two again. Only the
+  detections of a window have to fit on the GPU at once. Neighbour search in clustering is done in chunks of 2 million candidate pairs.
 
   Check the GPU CuPy sees with
   `python -c "import cupy as cp; d=cp.cuda.Device(); print(d.id, cp.cuda.runtime.getDeviceProperties(d.id)['name'], cp.cuda.runtime.memGetInfo())"`.
