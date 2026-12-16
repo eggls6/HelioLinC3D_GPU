@@ -15,6 +15,26 @@ def bincount(xp, x, weights=None, minlength=0):
     return xp.bincount(x, weights=weights, minlength=minlength)
 
 
+def gpu_count():
+    """Number of CUDA devices CuPy sees (0 without CuPy or a device)."""
+    return _cp.cuda.runtime.getDeviceCount() if _HAS_GPU else 0
+
+
+def parse_gpus(spec):
+    """Device ids from a --gpus value: None or '' (current device only), 'all', or '0,1,3'."""
+    if spec is None or str(spec).strip() == '':
+        return None
+    if str(spec).strip().lower() == 'all':
+        return list(range(gpu_count()))
+    return [int(x) for x in str(spec).replace(' ', '').split(',') if x != '']
+
+
+def use_device(dev):
+    """Make CUDA device `dev` current for this process (all later CuPy allocations go there)."""
+    if dev is not None and _cp is not None:
+        _cp.cuda.Device(int(dev)).use()
+
+
 class Backend:
     """Array backend used by all per-hypothesis code.
 

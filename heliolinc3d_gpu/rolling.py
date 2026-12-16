@@ -12,7 +12,7 @@ from . import geometry as ge
 from . import chi2 as chi2mod
 from .propagate import propagate
 from .progress import Progress
-from .tracklets import night_tracklets, window_tracklets
+from .tracklets import night_tracklets, window_tracklets, pair_rates, rate_band_edges, split_rate_bands
 
 
 def window_starts(nights, window_nights=14, step_nights=1):
@@ -36,22 +36,27 @@ def link_window(detections, start, window_nights, hypotheses, backend=None, chi2
     `callback(stage, done, total, info)`, if given, is called after every hypothesis (stage 'hypotheses') and
     every fit iteration (stage 'chi2').
     `tracklets`: pairs of positional indices into `detections` built once for all windows (`night_tracklets`);
-    the window takes its share of them instead of pairing its nights again.
+    the window takes its share of them instead of pairing its nights again. A list of such arrays (rate bands,
+    see `build_tracklets`) links every band in turn and merges the candidates of all bands before the fit.
     """
     night = detections.night.values
     rows = np.flatnonzero((night >= start) & (night < start + window_nights))
     sub = detections.iloc[rows]
     if sub.night.nunique() < linker_kw.get('min_nights', 3):
         return pd.DataFrame()
-    if tracklets is not None:
-        linker_kw = dict(linker_kw, tracklets=window_tracklets(tracklets, rows))
-    L = HelioLinC(sub, backend=backend, **linker_kw)
-    cands = []
-    with np.errstate(all='ignore'):
-        for k, (r, rd) in enumerate(hypotheses):
-            cands.append(L.link_hypothesis(float(r), float(rd)))
-            if callback is not None:
-                callback('hypotheses', k + 1, len(hypotheses), f'{L.ntracklets} tracklets')
+    bands = tracklets if isinstance(tracklets, list) else [tracklets]
+    nh = len(hypotheses)*len(bands)
+    cands, L = [], None
+    for b, pb in enumerate(bands):
+        kw = dict(linker_kw) if pb is None else dict(linker_kw, tracklets=window_tracklets(pb, rows))
+        L = None                                            # free the previous band's device arrays first
+        L = HelioLinC(sub, backend=backend, **kw)
+        tag = f'band {b + 1}/{len(bands)}, ' if len(bands) > 1 else ''
+        with np.errstate(all='ignore'):
+            for k, (r, rd) in enumerate(hypotheses):
+                cands.append(L.link_hypothesis(float(r), float(rd)))
+                if callback is not None:
+                    callback('hypotheses', b*len(hypotheses) + k + 1, nh, f'{tag}{L.ntracklets} tracklets')
     cl = HelioLinC.merge(cands)
     cb = None
     if callback is not None:
@@ -185,24 +190,60 @@ def union_refit(detections, df, merge_chi2=10.0, chi2_iters=100, backend=None, p
     return out.sort_values('chi2_red', kind='stable').reset_index(drop=True)
 
 
+def build_tracklets(detections, linker_kw, workers=0, rate_bands=1, rate_edges=None, rate_overlap=0.5,
+                    progress=None, progress_interval=30.0, what='reused by every window'):
+    """Tracklets of all nights, built once (parallel over nights), split into rate bands.
+
+    Returns a list of pair arrays, one per band (a single entry without bands). Bands: `rate_edges` [deg/day], or
+    `rate_bands` bands with equal numbers of tracklets; neighbouring bands overlap by the factor 1 + rate_overlap.
+    """
+    t0 = time.time()
+    nw = workers if workers and workers > 0 else (os.cpu_count() or 1)
+    nn = detections.night.nunique()
+    with Progress(nn, f'tracklets ({nw} processes)', progress, interval=progress_interval, unit='nights') as tb:
+        pairs = night_tracklets(detections, linker_kw.get('tracklet_kw'), linker_kw.get('cross_station', False),
+                                linker_kw.get('max_baseline', 0.0), workers=nw,
+                                callback=lambda k, n: tb.update(k, f'{k}/{n} nights'))
+    print(f'tracklets: {len(pairs):,} from {len(detections):,} detections in {nn} nights '
+          f'({time.time() - t0:.0f}s, {nw} processes); {what}', flush=True)
+    if (rate_bands or 1) <= 1 and rate_edges is None:
+        return [pairs]
+    from . import geometry as ge
+    u = ge.radec_to_ecliptic_unit(np, detections.RA.values, detections.DEC.values)
+    rates = pair_rates(u, detections.time.values.astype(float), pairs)
+    tk = linker_kw.get('tracklet_kw') or {}
+    rng = (tk.get('ratemin_deg', 1e-3), tk.get('ratemax_deg', 3.0))
+    edges = rate_band_edges(rates, rate_bands, rate_edges, rng)
+    bands = split_rate_bands(pairs, rates, edges, rate_overlap)
+    for k, (pb, (lo, hi)) in enumerate(bands):
+        print(f'  rate band {k + 1}/{len(bands)}: {lo:.4g}-{hi:.4g} deg/day, {len(pb):,} tracklets', flush=True)
+    return [pb for pb, _ in bands]
+
+
 _DET = None
 _PAIRS = None
+_USE_GPU = False
 
 
-def _init(det, pairs=None):
-    global _DET, _PAIRS
-    _DET, _PAIRS = det, pairs
+def _init(det, pairs=None, devq=None, use_gpu=False):
+    """Pool worker setup: shared detections and tracklets; with `devq`, take one GPU id from it and use it."""
+    global _DET, _PAIRS, _USE_GPU
+    _DET, _PAIRS, _USE_GPU = det, pairs, use_gpu
+    if devq is not None:
+        from .backend import use_device
+        use_device(devq.get())
 
 
 def _run_window(args):
     start, window_nights, hyps, chi2_iters, chi2_max, kw = args
-    return link_window(_DET, start, window_nights, hyps, Backend(False), chi2_iters, chi2_max, tracklets=_PAIRS,
-                       **kw)
+    return link_window(_DET, start, window_nights, hyps, Backend(_USE_GPU), chi2_iters, chi2_max,
+                       tracklets=_PAIRS, **kw)
 
 
 def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_iters=100, chi2_max=None,
             merge='union', merge_chi2=10.0, backend=None, workers=1, verbose=False, progress=None,
-            progress_interval=30.0, tracklet_workers=0, **linker_kw):
+            progress_interval=30.0, tracklet_workers=0, rate_bands=1, rate_edges=None, rate_overlap=0.5,
+            gpus=None, **linker_kw):
     """Link a long data set in rolling windows.
 
     Every window spans `window_nights` consecutive `night` labels and is shifted by `step_nights`.
@@ -227,6 +268,9 @@ def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_i
         progress_interval: seconds between lines in 'log' mode.
         tracklet_workers: processes for building the tracklets of all nights once, before the windows
             (0: all CPUs). Every window then reuses the pairs of its nights.
+        rate_bands, rate_edges, rate_overlap: link the tracklets in rate bands, one after another inside each
+            window, to bound memory; see `build_tracklets`.
+        gpus: list of CUDA device ids; with more than one, windows are spread over them, one process per GPU.
         **linker_kw: passed to `HelioLinC` (cr, light_time, cross_station, ...).
 
     Returns:
@@ -240,14 +284,9 @@ def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_i
     t0 = time.time()
     linker_kw.pop('tracklets', None)
     linker_kw.pop('tracklet_workers', None)
-    nw = tracklet_workers if tracklet_workers and tracklet_workers > 0 else (os.cpu_count() or 1)
-    nn = detections.night.nunique()
-    with Progress(nn, f'tracklets ({nw} processes)', progress, interval=progress_interval, unit='nights') as tb:
-        pairs = night_tracklets(detections, linker_kw.get('tracklet_kw'), linker_kw.get('cross_station', False),
-                                linker_kw.get('max_baseline', 0.0), workers=nw,
-                                callback=lambda k, n: tb.update(k, f'{k}/{n} nights'))
-    print(f'tracklets: {len(pairs)} from {len(detections)} detections in {nn} nights '
-          f'({time.time() - t0:.0f}s, {nw} processes); reused by every window', flush=True)
+    pairs = build_tracklets(detections, linker_kw, tracklet_workers, rate_bands, rate_edges, rate_overlap,
+                            progress, progress_interval)
+    multi_gpu = B.gpu and gpus is not None and len(gpus) > 1
     if B.gpu:
         from .linker import auto_batch_pairs
         bp = linker_kw.get('batch_pairs', 'auto')
@@ -257,7 +296,7 @@ def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_i
     jobs = [(s, window_nights, hyps, chi2_iters, chi2_max, linker_kw) for s in starts]
     bar = Progress(len(starts), 'windows', progress, interval=progress_interval, unit='windows')
     nlink = 0
-    if B.gpu or workers <= 1:
+    if not multi_gpu and (B.gpu or workers <= 1):
         results = []
         for n, s in enumerate(starts):
             head = f'window {n + 1}/{len(starts)} nights {s}-{s + window_nights - 1}'
@@ -274,12 +313,21 @@ def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_i
                 bar.write(f'{head}: {len(results[-1])} linkages, {time.time() - t0:.0f}s')
     else:
         from multiprocessing import get_context
-        with get_context('spawn').Pool(workers, initializer=_init, initargs=(detections, pairs)) as pool:
+        ctx = get_context('spawn')
+        if multi_gpu:
+            nproc, devq = len(gpus), ctx.Queue()
+            for g in gpus:
+                devq.put(g)
+            what = f'{nproc} GPUs {",".join(map(str, gpus))}'
+        else:
+            nproc, devq, what = workers, None, f'{workers} processes'
+        print(f'windows spread over {what}', flush=True)
+        with ctx.Pool(nproc, initializer=_init, initargs=(detections, pairs, devq, multi_gpu)) as pool:
             results = []
             for n, r in enumerate(pool.imap(_run_window, jobs)):
                 results.append(r)
                 nlink += len(r)
-                bar.update(n + 1, f'{nlink} linkages so far ({workers} processes)')
+                bar.update(n + 1, f'{nlink} linkages so far ({what})')
                 if verbose:
                     bar.write(f'window {n + 1}/{len(starts)}: {len(r)} linkages, {time.time() - t0:.0f}s')
     bar.close()

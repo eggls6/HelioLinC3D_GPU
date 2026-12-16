@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.25 (2026-12)
+
+- **Several GPUs:** `link --gpus all` or `--gpus 0,1,3` runs one process per GPU (CuPy device per process).
+  Rolling windows are spread over the GPUs; without windows, the hypotheses of every rate band are.
+- **Rate bands instead of a lower rate limit:** `--rate-range MIN MAX` (deg/day; default 0.001 3) with
+  `--rate-bands N` (equal numbers of tracklets per band) or `--rate-edges`, and `--rate-overlap` (0.5). The
+  tracklets are built once over the whole range; each window links the bands one after another and merges their
+  candidates before the fit, so memory is set by the largest band. On synthetic surveys three bands give the same
+  linkages as one. See [Tracklets](guide/tracklets.md#rate-range-and-rate-bands).
+- Without windows, `link` now also builds the tracklets once in the main process (parallel over nights) for the
+  GPU path, and reports the rate bands.
+- New `tracklets.pair_rates`, `rate_band_edges`, `split_rate_bands`, `rolling.build_tracklets`,
+  `backend.parse_gpus`, `use_device`, `gpu_count`; tests in `tests/test_bands_gpus.py`.
+
 ## 0.2.24 (2026-12)
 
 - **Tracklet batches on the GPU.** Each hypothesis processes the tracklets in batches (`link --batch-pairs`,

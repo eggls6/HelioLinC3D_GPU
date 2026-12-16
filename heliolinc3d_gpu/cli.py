@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from . import __version__
-from .backend import Backend
+from .backend import Backend, parse_gpus
 from .linker import HelioLinC, hypothesis_grid
 from .synthetic import make_synthetic, evaluate
 from . import purify
@@ -52,17 +52,26 @@ def read_result(path, id_dtype=None):
 
 # --------------------------------------------------------------------------------------- link workers
 
-_L = None
+_W = {}
 
 
-def _init(path, kw):
-    global _L
-    _L = HelioLinC(read_table(path), backend=Backend(False), **kw)
+def _init(path, kw, bands, devq=None, use_gpu=False):
+    """Pool worker: detections, linker options and rate bands; with `devq`, one GPU taken from the queue."""
+    if devq is not None:
+        from .backend import use_device
+        use_device(devq.get())
+    _W.update(det=read_table(path), kw=kw, bands=bands, B=Backend(use_gpu), L=None, band=None)
 
 
-def _work(h):
+def _work(job):
+    """(band, hypotheses) -> candidate lists. A worker keeps the linker of its current band."""
+    b, hyps = job
+    if _W['band'] != b:
+        _W['L'] = None
+        _W['L'] = HelioLinC(_W['det'], backend=_W['B'], tracklets=_W['bands'][b], **_W['kw'])
+        _W['band'] = b
     with np.errstate(all='ignore'):
-        return _L.link_hypothesis(*h)
+        return [_W['L'].link_hypothesis(*h) for h in hyps]
 
 
 def _linker_kwargs(a):
@@ -72,6 +81,8 @@ def _linker_kwargs(a):
               tref=a.tref, tscale=a.tscale, split_levels=a.split_levels,
               batch_pairs='auto' if str(a.batch_pairs) == 'auto' else int(float(a.batch_pairs)))
     tk = {}
+    if a.rate_range is not None:
+        tk['ratemin_deg'], tk['ratemax_deg'] = a.rate_range
     for name in ('dtmin', 'dtmax', 'ratemax_deg', 'ratemin_deg', 'rho_floor'):
         v = getattr(a, name)
         if v is not None:
@@ -142,49 +153,65 @@ def cmd_link(a):
         df = rolling(linked, a.window_nights, a.step_nights, hyps, a.chi2_iters,
                      a.chi2_max if a.chi2_max is not None and a.chi2_max >= 0 else None, a.merge, a.merge_chi2,
                      backend=B, workers=a.workers, verbose=a.verbose, progress=a.progress,
-                     progress_interval=a.progress_interval, tracklet_workers=a.tracklet_workers, **kw)
+                     progress_interval=a.progress_interval, tracklet_workers=a.tracklet_workers,
+                     rate_bands=a.rate_bands, rate_edges=a.rate_edges, rate_overlap=a.rate_overlap,
+                     gpus=parse_gpus(a.gpus) if B.gpu else None, **kw)
         df = _postprocess(df, det, mask, a, B)
         write_result(df, a.output)
         print(f'wrote {len(df)} linkages to {a.output} (total {time.time() - t0:.0f}s)')
         return
-    if B.gpu or a.workers <= 1:
-        L = HelioLinC(linked, backend=B, tracklet_workers=a.tracklet_workers, **kw)
-        print(f'{B}: {L.ntracklets} tracklets in {L.t_tracklets:.1f}s; {len(hyps)} hypotheses', flush=True)
+    from .rolling import build_tracklets
+    bands = build_tracklets(linked, kw, a.tracklet_workers, a.rate_bands, a.rate_edges, a.rate_overlap, a.progress,
+                            a.progress_interval, what='shared by all hypotheses')
+    kw.pop('tracklets', None)
+    gpus = parse_gpus(a.gpus) if B.gpu else None
+    multi_gpu = bool(gpus) and len(gpus) > 1
+    nh = len(hyps)*len(bands)
+    print(f'{B}: {len(hyps)} hypotheses' + (f' x {len(bands)} rate bands' if len(bands) > 1 else ''), flush=True)
+    if not multi_gpu and (B.gpu or a.workers <= 1):
         cands = []
         nc = 0
-        with np.errstate(all='ignore'), Progress(len(hyps), 'hypotheses', a.progress, interval=a.progress_interval,
+        with np.errstate(all='ignore'), Progress(nh, 'hypotheses', a.progress, interval=a.progress_interval,
                                                  unit='hypotheses') as bar:
-            for n, h in enumerate(hyps):
-                cands.append(L.link_hypothesis(*h))
-                nc += len(cands[-1])
-                bar.update(n + 1, f'r={h[0]:.3g} au, rdot={h[1]:+.3g} au/d; {nc} clusters so far')
-                if a.verbose and n % 20 == 0:
-                    bar.write(f'  hypothesis {n}/{len(hyps)}  {time.time() - t0:.0f}s')
+            for b, pb in enumerate(bands):
+                L = None
+                L = HelioLinC(linked, backend=B, tracklets=pb, **kw)
+                tag = f'band {b + 1}/{len(bands)}, ' if len(bands) > 1 else ''
+                for n, h in enumerate(hyps):
+                    cands.append(L.link_hypothesis(*h))
+                    nc += len(cands[-1])
+                    bar.update(b*len(hyps) + n + 1, f'{tag}r={h[0]:.3g} au, rdot={h[1]:+.3g} au/d; {nc} clusters so far')
+                    if a.verbose and n % 20 == 0:
+                        bar.write(f'  {tag}hypothesis {n}/{len(hyps)}  {time.time() - t0:.0f}s')
     else:
         from multiprocessing import get_context
+        ctx = get_context('spawn')
         path, tmp = a.detections, None
         if not mask.all():
             fd, tmp = tempfile.mkstemp(suffix='.pkl'); os.close(fd)
             linked.to_pickle(tmp); path = tmp
-        from .tracklets import night_tracklets
-        t_tr = time.time()
-        pairs = night_tracklets(linked, kw.get('tracklet_kw'), kw.get('cross_station', False),
-                                kw.get('max_baseline', 0.0), workers=a.tracklet_workers)
-        print(f'tracklets: {len(pairs)} in {time.time() - t_tr:.0f}s, shared by all processes', flush=True)
-        kw = dict(kw, tracklets=pairs)
+        if multi_gpu:
+            nproc, devq = len(gpus), ctx.Queue()
+            for g in gpus:
+                devq.put(g)
+            what = f'{nproc} GPUs {",".join(map(str, gpus))}'
+        else:
+            nproc, devq, what = a.workers, None, f'{a.workers} processes'
+        size = max(1, len(hyps)//(4*nproc))
+        jobs = [(b, hyps[k:k + size]) for b in range(len(bands)) for k in range(0, len(hyps), size)]
         try:
-            with get_context('spawn').Pool(a.workers, initializer=_init, initargs=(path, kw)) as pool:
-                cands = []
-                with Progress(len(hyps), f'hypotheses ({a.workers} processes)', a.progress,
-                              interval=a.progress_interval, unit='hypotheses') as bar:
-                    for c in pool.imap(_work, hyps, chunksize=max(1, len(hyps)//(20*a.workers))):
-                        cands.append(c)
-                        bar.update(len(cands))
+            with ctx.Pool(nproc, initializer=_init, initargs=(path, kw, bands, devq, multi_gpu)) as pool:
+                cands, done = [], 0
+                with Progress(nh, f'hypotheses ({what})', a.progress, interval=a.progress_interval,
+                              unit='hypotheses') as bar:
+                    for (b, hs), c in zip(jobs, pool.imap(_work, jobs)):
+                        cands.extend(c)
+                        done += len(hs)
+                        bar.update(done)
         finally:
             if tmp:
                 os.remove(tmp)
-        L = HelioLinC(linked, backend=B, **kw)
-        print(f'{B} x {a.workers} processes: {L.ntracklets} tracklets; {len(hyps)} hypotheses', flush=True)
+        L = HelioLinC(linked, backend=B, tracklets=np.zeros((0, 2), np.int64), **kw)
     t1 = time.time()
     cl = HelioLinC.merge(cands)
     print(f'hypotheses done in {t1 - t0:.0f}s; {len(cl)} unique candidates; chi2 refinement ...', flush=True)
@@ -383,6 +410,16 @@ def build_parser():
     g.add_argument('--batch-pairs', default='auto',
                    help='tracklets per GPU batch in each hypothesis: auto = half of the free GPU memory (as CuPy '
                         'reports it) at ~2 kB per tracklet; a number; or 0 for all at once')
+    g.add_argument('--rate-range', type=float, nargs=2, metavar=('MIN', 'MAX'), default=None,
+                   help='tracklet rate range [deg/day]; 0.001 3 if unset (same as --ratemin-deg/--ratemax-deg)')
+    g.add_argument('--rate-bands', type=int, default=1,
+                   help='link the tracklets in this many rate bands, one after another, with equal numbers of '
+                        'tracklets per band; bounds memory per hypothesis')
+    g.add_argument('--rate-edges', type=float, nargs='+', default=None, metavar='RATE',
+                   help='explicit rate band edges [deg/day] instead of --rate-bands, e.g. 0.001 0.1 0.3 1 3')
+    g.add_argument('--rate-overlap', type=float, default=0.5,
+                   help='neighbouring rate bands overlap by this factor (band k: edge_k/(1+f) .. edge_k+1*(1+f)), so '
+                        'an object whose rate changes by less keeps all its tracklets in one band')
     g.add_argument('--tracklet-workers', type=int, default=0,
                    help='processes for building tracklets, one night per task (0: all CPUs); with --window-nights '
                         'the tracklets of every night are built once and reused by all windows')
@@ -424,6 +461,9 @@ def build_parser():
     g = l.add_argument_group('execution')
     g.add_argument('--device', choices=('auto', 'gpu', 'cpu'), default='auto', help='array backend')
     g.add_argument('--workers', type=int, default=1, help='CPU processes: over hypotheses, or over windows when rolling (ignored on GPU)')
+    g.add_argument('--gpus', default=None,
+                   help="GPUs to use, one process each: 'all' or ids like 0,1,2 (windows, or without windows "
+                        "hypotheses, are spread over them); default: the current GPU only")
     g.add_argument('-v', '--verbose', action='store_true', help='extra per-window and per-hypothesis lines')
     g.add_argument('--progress', choices=('auto', 'bar', 'log', 'off'), default='auto',
                    help='progress with ETA on stderr: a bar on a terminal (auto), a line every '

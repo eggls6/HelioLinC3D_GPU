@@ -25,6 +25,22 @@ All pairs within the limits are kept. If one detection has several partners, eve
 there is no greedy choice. A pair is used in a hypothesis only if it passes the rate bound in
 [how it works](../getting-started/how-it-works.md#1-tracklets-once).
 
+## Rate range and rate bands
+
+`--rate-range MIN MAX` sets the tracklet rates [deg/day] (0.001 to 3 by default; the same as `--ratemin-deg` and
+`--ratemax-deg`). The number of tracklets grows with the square of the largest rate, so on dense data the fast end
+dominates memory. Instead of lowering the maximum, link the range in bands: `--rate-bands N` splits the tracklets
+into N bands with equal numbers of tracklets (or `--rate-edges 0.001 0.1 0.3 1 3` for given edges). Each window
+links one band after the other and merges the candidates of all bands before the fit, so device memory is set by
+the largest band. Neighbouring bands overlap by the factor `1 + --rate-overlap` (0.5 by default): band k holds the
+rates from edge<sub>k</sub>/1.5 to 1.5 edge<sub>k+1</sub>, and an object whose tracklet rate changes by less than
+that keeps all its tracklets in one band. On synthetic surveys three bands give the same linkages as none; with
+an overlap of 0.25 an object crossing a band edge can also show up as an extra short fragment.
+
+```bash
+heliolinc3d-gpu link det.parquet --window-nights 14 --rate-range 0.001 3 --rate-bands 4
+```
+
 ## Cross-station pairs
 
 With `cross_station=True`, detections from different stations in the same night can also pair. The search radius

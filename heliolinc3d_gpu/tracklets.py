@@ -166,3 +166,43 @@ def window_tracklets(pairs, rows):
     pos = np.minimum(np.searchsorted(rows, pairs), len(rows) - 1)
     ok = (rows[pos] == pairs).all(axis=1)
     return pos[ok].astype(np.int64)
+
+
+def pair_rates(u, t, pairs):
+    """Angular rate [deg/day] of every tracklet."""
+    if not len(pairs):
+        return np.zeros(0)
+    i, j = pairs[:, 0], pairs[:, 1]
+    ang = 2*np.arcsin(np.clip(np.linalg.norm(u[j] - u[i], axis=1)/2, 0, 1))
+    return np.degrees(ang)/np.maximum(t[j] - t[i], 1e-12)
+
+
+def rate_band_edges(rates, n_bands=1, edges=None, rate_range=None):
+    """Band edges [deg/day]: the given `edges`, or `n_bands` bands with equal numbers of tracklets (quantiles of
+    `rates`), spanning `rate_range` (default: the range of `rates`)."""
+    if edges is not None:
+        e = np.unique(np.asarray(edges, float))
+        if len(e) < 2:
+            raise ValueError('rate edges need at least two values')
+        return e
+    lo, hi = rate_range if rate_range is not None else ((rates.min(), rates.max()) if len(rates) else (0.0, 1.0))
+    if n_bands <= 1 or not len(rates):
+        return np.array([lo, hi], float)
+    q = np.quantile(rates, np.linspace(0, 1, n_bands + 1)[1:-1])
+    return np.unique(np.r_[lo, q, hi])
+
+
+def split_rate_bands(pairs, rates, edges, overlap=0.5):
+    """Tracklets of every rate band. Band k holds the rates in [edges[k]/(1+overlap), edges[k+1]*(1+overlap)],
+    so an object whose tracklet rates vary by less than the overlap factor has all its tracklets in one band.
+    Returns a list of (pairs, (lo, hi)), one per band; a tracklet in an overlap is in both bands."""
+    out = []
+    for k in range(len(edges) - 1):
+        lo, hi = edges[k]/(1 + overlap), edges[k + 1]*(1 + overlap)
+        if k == 0:
+            lo = edges[0]
+        if k == len(edges) - 2:
+            hi = edges[-1]
+        m = (rates >= lo) & (rates <= hi)
+        out.append((pairs[m], (float(lo), float(hi))))
+    return out

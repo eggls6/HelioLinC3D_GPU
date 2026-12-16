@@ -98,7 +98,16 @@ Time spent waiting for the device shows up in the functions that synchronise (`g
 
 ## Several GPUs
 
-Hypotheses are independent. Split the grid, run one process per GPU, and merge the results:
+`link --gpus all` (or `--gpus 0,1,3`) runs one process per GPU. With `--window-nights`, the windows are spread over
+the GPUs; without windows, the hypotheses (per rate band) are. Tracklets are built once in the main process and
+shared; the final merge and union refit run on the current GPU.
+
+```bash
+heliolinc3d-gpu link det.parquet --window-nights 14 --device gpu --gpus all
+```
+
+The same by hand from Python: hypotheses are independent, so split the grid, run one process per GPU, and merge
+the results:
 
 ```python
 # worker k of n, with CUDA_VISIBLE_DEVICES=k

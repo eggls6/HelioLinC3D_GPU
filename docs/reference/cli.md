@@ -1,6 +1,6 @@
 # Command line
 
-Installing the package provides the `heliolinc3d-gpu` command with twelve subcommands. The help text below is from version 0.2.24.
+Installing the package provides the `heliolinc3d-gpu` command with twelve subcommands. The help text below is from version 0.2.25.
 
 ## heliolinc3d-gpu simulate
 
@@ -89,7 +89,8 @@ options:
 usage: heliolinc3d-gpu link [-h] [-o OUTPUT] [--r-min R_MIN] [--r-max R_MAX] [--n-r N_R] [--rdot-max RDOT_MAX]
                             [--n-rdot N_RDOT] [--roots {1,-1} [{1,-1} ...]] [--tref TREF] [--no-light-time]
                             [--sc-iter SC_ITER] [--dtmin DTMIN] [--dtmax DTMAX] [--ratemax-deg RATEMAX_DEG]
-                            [--ratemin-deg RATEMIN_DEG] [--batch-pairs BATCH_PAIRS]
+                            [--ratemin-deg RATEMIN_DEG] [--batch-pairs BATCH_PAIRS] [--rate-range MIN MAX]
+                            [--rate-bands RATE_BANDS] [--rate-edges RATE [RATE ...]] [--rate-overlap RATE_OVERLAP]
                             [--tracklet-workers TRACKLET_WORKERS] [--thin-gap THIN_GAP] [--thin-repeats THIN_REPEATS]
                             [--reattach-arcsec REATTACH_ARCSEC] [--cross-station] [--max-baseline MAX_BASELINE]
                             [--rho-floor RHO_FLOOR] [--cr CR] [--fixed-radius] [--tscale TSCALE]
@@ -98,8 +99,8 @@ usage: heliolinc3d-gpu link [-h] [-o OUTPUT] [--r-min R_MIN] [--r-max R_MAX] [--
                             [--chi2-max-3night CHI2_MAX_3NIGHT] [--min-motion ARCSEC_PER_H]
                             [--min-motion-nsigma MIN_MOTION_NSIGMA] [--keep-overlaps] [--window-nights WINDOW_NIGHTS]
                             [--step-nights STEP_NIGHTS] [--merge {union,subset,exact,none}] [--merge-chi2 MERGE_CHI2]
-                            [--device {auto,gpu,cpu}] [--workers WORKERS] [-v] [--progress {auto,bar,log,off}]
-                            [--progress-interval PROGRESS_INTERVAL]
+                            [--device {auto,gpu,cpu}] [--workers WORKERS] [--gpus GPUS] [-v]
+                            [--progress {auto,bar,log,off}] [--progress-interval PROGRESS_INTERVAL]
                             detections
 
 positional arguments:
@@ -133,6 +134,15 @@ tracklets:
   --batch-pairs BATCH_PAIRS
                         tracklets per GPU batch in each hypothesis: auto = half of the free GPU memory (as CuPy
                         reports it) at ~2 kB per tracklet; a number; or 0 for all at once (default: auto)
+  --rate-range MIN MAX  tracklet rate range [deg/day]; 0.001 3 if unset (same as --ratemin-deg/--ratemax-deg)
+  --rate-bands RATE_BANDS
+                        link the tracklets in this many rate bands, one after another, with equal numbers of tracklets
+                        per band; bounds memory per hypothesis (default: 1)
+  --rate-edges RATE [RATE ...]
+                        explicit rate band edges [deg/day] instead of --rate-bands, e.g. 0.001 0.1 0.3 1 3
+  --rate-overlap RATE_OVERLAP
+                        neighbouring rate bands overlap by this factor (band k: edge_k/(1+f) .. edge_k+1*(1+f)), so an
+                        object whose rate changes by less keeps all its tracklets in one band (default: 0.5)
   --tracklet-workers TRACKLET_WORKERS
                         processes for building tracklets, one night per task (0: all CPUs); with --window-nights the
                         tracklets of every night are built once and reused by all windows
@@ -193,6 +203,8 @@ execution:
   --device {auto,gpu,cpu}
                         array backend (default: auto)
   --workers WORKERS     CPU processes: over hypotheses, or over windows when rolling (ignored on GPU) (default: 1)
+  --gpus GPUS           GPUs to use, one process each: 'all' or ids like 0,1,2 (windows, or without windows
+                        hypotheses, are spread over them); default: the current GPU only
   -v, --verbose         extra per-window and per-hypothesis lines
   --progress {auto,bar,log,off}
                         progress with ETA on stderr: a bar on a terminal (auto), a line every --progress-interval
