@@ -86,3 +86,7 @@ The stages are:
 Each hypothesis is processed independently. Peak memory is set by the largest number of arrows in one hypothesis,
 which can be tens of millions for an LSST window. A hypothesis producing more than 30 million neighbour pairs
 is skipped and counted in `stats['skipped']`.
+
+Tracklets are kept in memory-mapped files under `TMPDIR` (about 16 bytes per tracklet per copy; the full list
+plus one file per rate band). Put `TMPDIR` on a fast local disk with a few hundred GB free for DP2-sized inputs,
+and run one pipeline per output directory: two copies at once double the memory and disk use.

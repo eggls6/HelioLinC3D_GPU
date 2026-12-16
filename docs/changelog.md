@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.28 (2026-12)
+
+- **Tracklets live on disk, not in RAM.** The tracklet build writes the pairs of every night straight to a
+  memory-mapped file in a temporary directory (`TMPDIR`), then splits them into rate-band files in chunks of 50
+  million. Band edges come from a random sample of 20 million rates. No process, parent or worker, holds the full
+  pair list in memory any more: before, the parent kept the 6.5 billion DP2 tracklets (about 100 GB) plus a copy
+  per rate band, and each rolling-window worker built a window copy of similar size, so a 44-worker run was killed
+  by the out-of-memory killer. Peak RAM is now set by the detections plus the tracklets of one window that a
+  worker is linking.
+- Detections are sorted by night before linking, so a window is a contiguous slice of rows and of every band file.
+- Point `TMPDIR` at a local disk with room for about 16 bytes per tracklet times (2 + band overlap), e.g. about
+  300 GB for 6.5 billion tracklets with the default overlap. The directory is removed at the end, also after an
+  error (not after `kill -9`; then remove `$TMPDIR/heliolinc_tracklets_*` by hand).
+- New `tracklets.TrackletStore`, `tracklets.build_store`; `HelioLinC(tracklets=..., tracklet_offset=...)` accepts
+  memory-mapped pairs without copying.
+- Results unchanged: identical linkages with and without workers and rate bands on the synthetic tests.
+
 ## 0.2.27 (2026-12)
 
 - **No more GPU out-of-memory aborts on dense data.** With several tracklet batches, the admissible arrows of each

@@ -63,7 +63,10 @@ class HelioLinC:
         split_levels: a cluster that holds two different detections from one exposure cannot be a single
             object; it is clustered again with half the radius, up to this many times (0 disables).
         tracklets: precomputed (m, 2) pairs of positional indices into `detections` (e.g. from
-            `tracklets.window_tracklets`); built here with `make_tracklets` if None.
+            `tracklets.window_tracklets`), or a memory-mapped slice of a `TrackletStore` (read batch by batch,
+            never copied whole); built here with `make_tracklets` if None.
+        tracklet_offset: subtracted from the indices in `tracklets` (a store slice holds indices into the full
+            night-sorted detection table; `detections` is then the contiguous window starting at this row).
         tracklet_workers: processes over nights for `make_tracklets` (0: all CPUs).
         batch_pairs: tracklets processed per batch in each hypothesis; 'auto' (default) sizes batches to a
             quarter of the free GPU memory at about 2 kB per tracklet (10 million on the CPU); None or 0: all at once.
@@ -76,7 +79,7 @@ class HelioLinC:
                  rho_scaled_radius=True, light_time=True, sc_iter=2, roots=(1, -1),
                  mean_state_var_limit=None, trim=0.25, tracklet_kw=None, cross_station=False,
                  max_baseline=0.0, tref=None, split_levels=3, tracklets=None, tracklet_workers=1,
-                 batch_pairs='auto'):
+                 batch_pairs='auto', tracklet_offset=0):
         self.B = backend or Backend()
         xp = self.xp = self.B.xp
         d = detections.reset_index(drop=True)
@@ -102,8 +105,11 @@ class HelioLinC:
         if tracklets is None:
             p = make_tracklets(u, t, self.night, st, o, cross_station=cross_station, max_baseline=max_baseline,
                                workers=tracklet_workers, **(tracklet_kw or {}))
+        elif isinstance(tracklets, np.memmap):
+            p = tracklets
         else:
             p = np.asarray(tracklets, dtype=np.int64).reshape(-1, 2)
+        self.p_off = int(tracklet_offset)
         self.t_tracklets = time.time() - t0
         self.ntracklets = len(p)
         # device arrays
@@ -119,10 +125,16 @@ class HelioLinC:
         self.max_arrows = None          # arrows clustered at once on the GPU; None: from free memory
 
     # ---------------------------------------------------------------------------------------------
+    def _p(self, idx):
+        """Tracklets `idx` (slice or host index array) as local detection indices (int64, in memory)."""
+        q = np.asarray(self.p_host[idx], dtype=np.int64)
+        return q - self.p_off if self.p_off else q
+
     def _pair_batch(self, s, e):
         """Device arrays of tracklets s..e-1: first and second detection, time gap, chord, observer baseline."""
         xp = self.xp
-        pi, pj = xp.asarray(self.p_host[s:e, 0]), xp.asarray(self.p_host[s:e, 1])
+        q = self._p(slice(s, e))
+        pi, pj = xp.asarray(q[:, 0]), xp.asarray(q[:, 1])
         pdt = self.t[pj] - self.t[pi]
         chord = xp.sqrt(xp.sum((self.u[pj] - self.u[pi])**2, axis=1))
         base = xp.sqrt(xp.sum((self.o[pj] - self.o[pi])**2, axis=1))
@@ -205,7 +217,7 @@ class HelioLinC:
         m = lab_h >= 0
         if not m.any():
             return np.zeros(0, np.int64)
-        L = np.repeat(lab_h[m], 2); det = self.p_host[sel_h[m]].ravel()
+        L = np.repeat(lab_h[m], 2); det = self._p(sel_h[m]).ravel()
         ld = np.unique(np.stack([L, det], 1), axis=0)
         le = np.unique(np.stack([ld[:, 0], self.expo[ld[:, 1]]], 1), axis=0)
         nd = np.bincount(ld[:, 0]); ne = np.bincount(le[:, 0], minlength=len(nd))
@@ -346,7 +358,7 @@ class HelioLinC:
         var_pos = xp.sqrt(xp.sum(var[:, :3]**2, axis=1)); var_vel = xp.sqrt(xp.sum(var[:, 3:]**2, axis=1))
         # membership on host (small): observations per cluster, night count
         lab_h = self.B.host(lab_m); sel_h = self.B.host(sel[m])
-        pij = self.p_host[sel_h]
+        pij = self._p(sel_h)
         mean_h, vp_h, vv_h = self.B.host(mean), self.B.host(var_pos), self.B.host(var_vel)
         # unique detections and distinct nights of every cluster with array operations: a Python loop over
         # clusters (thousands per hypothesis on dense data) cost more than the GPU work itself

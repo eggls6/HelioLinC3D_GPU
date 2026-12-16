@@ -68,3 +68,19 @@ def test_zero_ssobjectid_is_unassociated():
     out = convert(df)
     assert out.obj.isna().tolist() == [True, False, True]
     assert out.diaObjectId.isna().tolist() == [False, True, True]
+
+
+def test_store_matches_in_memory_tracklets(tmp_path):
+    from heliolinc3d_gpu.tracklets import build_store, night_tracklets
+    from heliolinc3d_gpu.synthetic import make_synthetic
+    det = make_synthetic(n_mba=30, n_neo=2, false_per_visit=40, seed=1)
+    det = det.sort_values('night', kind='stable').reset_index(drop=True)
+    ref = {tuple(x) for x in night_tracklets(det)}
+    st = build_store(det, str(tmp_path / 's1'), workers=2)
+    assert len(st) == 1 and {tuple(x) for x in np.asarray(st.bands[0])} == ref and st.n_unique == len(ref)
+    nights = np.unique(det.night)
+    w = st.window(nights[1], nights[3])[0]
+    rows = np.flatnonzero((det.night >= nights[1]) & (det.night <= nights[3]))
+    assert {tuple(x) for x in np.asarray(w)} == {p for p in ref if p[0] in set(rows)}
+    sb = build_store(det, str(tmp_path / 's2'), workers=1, rate_bands=3)
+    assert len(sb) == 3 and set().union(*({tuple(x) for x in np.asarray(b)} for b in sb.bands)) == ref

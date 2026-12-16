@@ -62,8 +62,10 @@ def _init(shared_dir, kw, devq=None, use_gpu=False):
     if devq is not None:
         from .backend import use_device
         use_device(devq.get())
-    cols, bands = load_shared(shared_dir)
-    det = pd.DataFrame({c: np.asarray(a) for c, a in cols.items()})
+    from .tracklets import TrackletStore
+    cols, _ = load_shared(shared_dir)
+    bands = TrackletStore.open(shared_dir).bands
+    det = pd.DataFrame({c: np.array(a) for c, a in cols.items()})
     _W.update(det=det, kw=kw, bands=bands, B=Backend(use_gpu), L=None, band=None)
 
 
@@ -72,7 +74,7 @@ def _work(job):
     b, hyps = job
     if _W['band'] != b:
         _W['L'] = None
-        _W['L'] = HelioLinC(_W['det'], backend=_W['B'], tracklets=np.asarray(_W['bands'][b]), **_W['kw'])
+        _W['L'] = HelioLinC(_W['det'], backend=_W['B'], tracklets=_W['bands'][b], **_W['kw'])
         _W['band'] = b
     with np.errstate(all='ignore'):
         return [_W['L'].link_hypothesis(*h) for h in hyps]
@@ -164,9 +166,27 @@ def cmd_link(a):
         write_result(df, a.output)
         print(f'wrote {len(df)} linkages to {a.output} (total {time.time() - t0:.0f}s)')
         return
+    import shutil
     from .rolling import build_tracklets
-    bands = build_tracklets(linked, kw, a.tracklet_workers, a.rate_bands, a.rate_edges, a.rate_overlap, a.progress,
+    linked = linked.sort_values('night', kind='stable').reset_index(drop=True)
+    store = build_tracklets(linked, kw, a.tracklet_workers, a.rate_bands, a.rate_edges, a.rate_overlap, a.progress,
                             a.progress_interval, what='shared by all hypotheses')
+    try:
+        cands, L = _link_store(a, linked, store, hyps, kw, B, t0)
+    finally:
+        shutil.rmtree(store.directory, ignore_errors=True)
+    t1 = time.time()
+    cl = HelioLinC.merge(cands)
+    print(f'hypotheses done in {t1 - t0:.0f}s; {len(cl)} unique candidates; chi2 refinement ...', flush=True)
+    df = L.finalize(cl, a.chi2_iters, progress=a.progress, progress_interval=a.progress_interval)
+    df = _postprocess(df, det, mask, a, B)
+    write_result(df, a.output)
+    print(f'wrote {len(df)} linkages to {a.output} (chi2 {time.time() - t1:.0f}s, total {time.time() - t0:.0f}s)')
+
+
+def _link_store(a, linked, store, hyps, kw, B, t0):
+    """Hypotheses x rate bands of the store, in this process or over a pool; returns (candidates, linker)."""
+    bands = store.bands
     kw.pop('tracklets', None)
     gpus = parse_gpus(a.gpus) if B.gpu else None
     multi_gpu = bool(gpus) and len(gpus) > 1
@@ -190,9 +210,8 @@ def cmd_link(a):
     else:
         from multiprocessing import get_context
         ctx = get_context('spawn')
-        import shutil
         from .rolling import share_arrays
-        shared = share_arrays(linked, bands)
+        shared = share_arrays(linked, (), store.directory)
         if multi_gpu:
             nproc, devq = len(gpus), ctx.Queue()
             for g in gpus:
@@ -202,25 +221,16 @@ def cmd_link(a):
             nproc, devq, what = a.workers, None, f'{a.workers} processes'
         size = max(1, len(hyps)//(4*nproc))
         jobs = [(b, hyps[k:k + size]) for b in range(len(bands)) for k in range(0, len(hyps), size)]
-        try:
-            with ctx.Pool(nproc, initializer=_init, initargs=(shared, kw, devq, multi_gpu)) as pool:
-                cands, done = [], 0
-                with Progress(nh, f'hypotheses ({what})', a.progress, interval=a.progress_interval,
-                              unit='hypotheses') as bar:
-                    for (b, hs), c in zip(jobs, pool.imap(_work, jobs)):
-                        cands.extend(c)
-                        done += len(hs)
-                        bar.update(done)
-        finally:
-            shutil.rmtree(shared, ignore_errors=True)
+        with ctx.Pool(nproc, initializer=_init, initargs=(shared, kw, devq, multi_gpu)) as pool:
+            cands, done = [], 0
+            with Progress(nh, f'hypotheses ({what})', a.progress, interval=a.progress_interval,
+                          unit='hypotheses') as bar:
+                for (b, hs), c in zip(jobs, pool.imap(_work, jobs)):
+                    cands.extend(c)
+                    done += len(hs)
+                    bar.update(done)
         L = HelioLinC(linked, backend=B, tracklets=np.zeros((0, 2), np.int64), **kw)
-    t1 = time.time()
-    cl = HelioLinC.merge(cands)
-    print(f'hypotheses done in {t1 - t0:.0f}s; {len(cl)} unique candidates; chi2 refinement ...', flush=True)
-    df = L.finalize(cl, a.chi2_iters, progress=a.progress, progress_interval=a.progress_interval)
-    df = _postprocess(df, det, mask, a, B)
-    write_result(df, a.output)
-    print(f'wrote {len(df)} linkages to {a.output} (chi2 {time.time() - t1:.0f}s, total {time.time() - t0:.0f}s)')
+    return cands, L
 
 
 def motion_args(g):

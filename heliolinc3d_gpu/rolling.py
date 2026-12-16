@@ -12,7 +12,8 @@ from . import geometry as ge
 from . import chi2 as chi2mod
 from .propagate import propagate
 from .progress import Progress
-from .tracklets import night_tracklets, window_tracklets, pair_rates, rate_band_edges, split_rate_bands
+from .tracklets import (night_tracklets, window_tracklets, pair_rates, rate_band_edges, split_rate_bands,
+                        TrackletStore, build_store)
 
 
 def window_starts(nights, window_nights=14, step_nights=1):
@@ -36,19 +37,43 @@ def link_window(detections, start, window_nights, hypotheses, backend=None, chi2
     `callback(stage, done, total, info)`, if given, is called after every hypothesis (stage 'hypotheses') and
     every fit iteration (stage 'chi2').
     `tracklets`: pairs of positional indices into `detections` built once for all windows (`night_tracklets`);
-    the window takes its share of them instead of pairing its nights again. A list of such arrays (rate bands,
-    see `build_tracklets`) links every band in turn and merges the candidates of all bands before the fit.
+    the window takes its share of them instead of pairing its nights again. A list of such arrays (rate bands)
+    links every band in turn and merges the candidates of all bands before the fit. A `TrackletStore` (detections
+    sorted by night) gives memory-mapped slices of every band, read batch by batch.
     """
     night = detections.night.values
     rows = np.flatnonzero((night >= start) & (night < start + window_nights))
-    sub = detections.iloc[rows]
+    if not len(rows):
+        return pd.DataFrame()
+    store = isinstance(tracklets, TrackletStore)
+    if store:
+        r0 = int(rows[0])
+        if int(rows[-1]) - r0 + 1 != len(rows):
+            raise ValueError('a TrackletStore needs detections sorted by night')
+        sub = detections.iloc[r0:r0 + len(rows)]
+        bands = tracklets.window(start, start + window_nights - 1)
+    else:
+        sub = detections.iloc[rows]
+        bands = tracklets if isinstance(tracklets, list) else [tracklets]
     if sub.night.nunique() < linker_kw.get('min_nights', 3):
         return pd.DataFrame()
-    bands = tracklets if isinstance(tracklets, list) else [tracklets]
+    return _link_bands(sub, bands, r0 if store else None, rows, start, window_nights, hypotheses, backend,
+                       chi2_iters, chi2_max, callback, linker_kw)
+
+
+def _link_bands(sub, bands, offset, rows, start, window_nights, hypotheses, backend, chi2_iters, chi2_max,
+                callback, linker_kw):
+    """Link the window `sub` band by band. offset: store slices hold global indices (subtract offset);
+    None: plain global pair arrays, cut out with `window_tracklets(pb, rows)`."""
     nh = len(hypotheses)*len(bands)
     cands, L = [], None
     for b, pb in enumerate(bands):
-        kw = dict(linker_kw) if pb is None else dict(linker_kw, tracklets=window_tracklets(pb, rows))
+        if pb is None:
+            kw = dict(linker_kw)
+        elif offset is not None:
+            kw = dict(linker_kw, tracklets=pb, tracklet_offset=offset)
+        else:
+            kw = dict(linker_kw, tracklets=window_tracklets(pb, rows))
         L = None                                            # free the previous band's device arrays first
         L = HelioLinC(sub, backend=backend, **kw)
         tag = f'band {b + 1}/{len(bands)}, ' if len(bands) > 1 else ''
@@ -191,41 +216,42 @@ def union_refit(detections, df, merge_chi2=10.0, chi2_iters=100, backend=None, p
 
 
 def build_tracklets(detections, linker_kw, workers=0, rate_bands=1, rate_edges=None, rate_overlap=0.5,
-                    progress=None, progress_interval=30.0, what='reused by every window'):
-    """Tracklets of all nights, built once (parallel over nights), split into rate bands.
-
-    Returns a list of pair arrays, one per band (a single entry without bands). Bands: `rate_edges` [deg/day], or
-    `rate_bands` bands with equal numbers of tracklets; neighbouring bands overlap by the factor 1 + rate_overlap.
+                    progress=None, progress_interval=30.0, what='reused by every window', directory=None):
+    """Tracklets of all nights, built once (parallel over nights) into an on-disk `TrackletStore` in `directory`
+    (a new directory in TMPDIR if None), split into rate bands: `rate_edges` [deg/day], or `rate_bands` bands
+    with equal numbers of tracklets; neighbouring bands overlap by the factor 1 + rate_overlap.
+    `detections` must be sorted by night. The caller removes the directory (`store.directory`) when done.
     """
+    import tempfile
     t0 = time.time()
     nw = workers if workers and workers > 0 else (os.cpu_count() or 1)
     nn = detections.night.nunique()
-    with Progress(nn, f'tracklets ({nw} processes)', progress, interval=progress_interval, unit='nights') as tb:
-        pairs = night_tracklets(detections, linker_kw.get('tracklet_kw'), linker_kw.get('cross_station', False),
-                                linker_kw.get('max_baseline', 0.0), workers=nw,
+    d = directory or tempfile.mkdtemp(prefix='heliolinc_tracklets_')
+    try:
+        with Progress(nn, f'tracklets ({nw} processes)', progress, interval=progress_interval, unit='nights') as tb:
+            store = build_store(detections, d, linker_kw.get('tracklet_kw'), linker_kw.get('cross_station', False),
+                                linker_kw.get('max_baseline', 0.0), workers=nw, rate_bands=rate_bands,
+                                rate_edges=rate_edges, rate_overlap=rate_overlap,
                                 callback=lambda k, n: tb.update(k, f'{k}/{n} nights'))
-    print(f'tracklets: {len(pairs):,} from {len(detections):,} detections in {nn} nights '
-          f'({time.time() - t0:.0f}s, {nw} processes); {what}', flush=True)
-    if (rate_bands or 1) <= 1 and rate_edges is None:
-        return [pairs]
-    from . import geometry as ge
-    u = ge.radec_to_ecliptic_unit(np, detections.RA.values, detections.DEC.values)
-    rates = pair_rates(u, detections.time.values.astype(float), pairs)
-    tk = linker_kw.get('tracklet_kw') or {}
-    rng = (tk.get('ratemin_deg', 1e-3), tk.get('ratemax_deg', 3.0))
-    edges = rate_band_edges(rates, rate_bands, rate_edges, rng)
-    bands = split_rate_bands(pairs, rates, edges, rate_overlap)
-    for k, (pb, (lo, hi)) in enumerate(bands):
-        print(f'  rate band {k + 1}/{len(bands)}: {lo:.4g}-{hi:.4g} deg/day, {len(pb):,} tracklets', flush=True)
-    return [pb for pb, _ in bands]
+    except BaseException:
+        if directory is None:
+            import shutil
+            shutil.rmtree(d, ignore_errors=True)
+        raise
+    print(f'tracklets: {store.n_unique:,} from {len(detections):,} detections in {nn} nights '
+          f'({time.time() - t0:.0f}s, {nw} processes, on disk in {d}); {what}', flush=True)
+    if len(store) > 1:
+        for k, (b, (lo, hi)) in enumerate(zip(store.bands, store.band_limits)):
+            print(f'  rate band {k + 1}/{len(store)}: {lo:.4g}-{hi:.4g} deg/day, {len(b):,} tracklets', flush=True)
+    return store
 
 
 #: detection columns the linker reads; the rest stays in the main process
 LINK_COLUMNS = ('obsId', 'time', 'RA', 'DEC', 'night', 'station', 'x_obs', 'y_obs', 'z_obs', 'sigma_arcsec')
 
 
-def share_arrays(detections, bands, directory=None):
-    """Write the linker's detection columns and the tracklets of every band as .npy files, so that worker
+def share_arrays(detections, bands=(), directory=None):
+    """Write the linker's detection columns (and any in-memory tracklet `bands`) as .npy files, so that worker
     processes memory-map them (one copy in the page cache) instead of each receiving a pickled copy.
     Returns the directory (a new temporary one unless given)."""
     import tempfile
@@ -262,9 +288,10 @@ _USE_GPU = False
 
 
 def _init(shared_dir, devq=None, use_gpu=False):
-    """Pool worker setup: memory-mapped detections and tracklets; with `devq`, take one GPU id and use it."""
+    """Pool worker setup: memory-mapped detections and tracklet store; with `devq`, take one GPU id and use it."""
     global _COLS, _PAIRS, _USE_GPU
-    _COLS, _PAIRS = load_shared(shared_dir)
+    _COLS, _ = load_shared(shared_dir)
+    _PAIRS = TrackletStore.open(shared_dir)
     _USE_GPU = use_gpu
     if devq is not None:
         from .backend import use_device
@@ -274,12 +301,16 @@ def _init(shared_dir, devq=None, use_gpu=False):
 def _run_window(args):
     """One window in a worker: copy only its detections and tracklets out of the shared arrays."""
     start, window_nights, hyps, chi2_iters, chi2_max, kw = args
-    night = np.asarray(_COLS['night'])
-    rows = np.flatnonzero((night >= start) & (night < start + window_nights))
-    sub = pd.DataFrame({c: np.asarray(a[rows]) for c, a in _COLS.items()})
-    bands = [window_tracklets(pb, rows) for pb in _PAIRS]
-    return link_window(sub, start, window_nights, hyps, Backend(_USE_GPU), chi2_iters, chi2_max,
-                       tracklets=bands, **kw)
+    night = _COLS['night']
+    r0, r1 = (int(x) for x in np.searchsorted(night, [start, start + window_nights]))
+    if r1 <= r0:
+        return pd.DataFrame()
+    sub = pd.DataFrame({c: np.array(a[r0:r1]) for c, a in _COLS.items()})
+    if sub.night.nunique() < kw.get('min_nights', 3):
+        return pd.DataFrame()
+    bands = _PAIRS.window(start, start + window_nights - 1)
+    return _link_bands(sub, bands, r0, None, start, window_nights, hyps, Backend(_USE_GPU), chi2_iters, chi2_max,
+                       None, kw)
 
 
 def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_iters=100, chi2_max=None,
@@ -319,8 +350,10 @@ def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_i
         DataFrame in the output format plus `window_start`, `window_end`, and (unless merge='none')
         `n_windows`, plus `n_merged` for merge='union', sorted by chi2_red.
     """
+    import shutil
     hyps = list(hypotheses) if hypotheses is not None else hypothesis_grid()
-    detections = detections.reset_index(drop=True)
+    # night order makes every window a contiguous block of rows and of the on-disk tracklets
+    detections = detections.sort_values('night', kind='stable').reset_index(drop=True)
     starts = window_starts(detections.night.values, window_nights, step_nights)
     B = backend or Backend()
     t0 = time.time()
@@ -328,6 +361,15 @@ def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_i
     linker_kw.pop('tracklet_workers', None)
     pairs = build_tracklets(detections, linker_kw, tracklet_workers, rate_bands, rate_edges, rate_overlap,
                             progress, progress_interval)
+    try:
+        return _rolling(detections, pairs, starts, hyps, window_nights, chi2_iters, chi2_max, merge, merge_chi2, B,
+                        workers, verbose, progress, progress_interval, gpus, t0, linker_kw)
+    finally:
+        shutil.rmtree(pairs.directory, ignore_errors=True)
+
+
+def _rolling(detections, pairs, starts, hyps, window_nights, chi2_iters, chi2_max, merge, merge_chi2, B, workers,
+             verbose, progress, progress_interval, gpus, t0, linker_kw):
     multi_gpu = B.gpu and gpus is not None and len(gpus) > 1
     if B.gpu:
         from .linker import auto_batch_pairs
@@ -364,19 +406,15 @@ def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_i
         else:
             nproc, devq, what = workers, None, f'{workers} processes'
         print(f'windows spread over {what}', flush=True)
-        import shutil
-        shared = share_arrays(detections, pairs)
-        try:
-            with ctx.Pool(nproc, initializer=_init, initargs=(shared, devq, multi_gpu)) as pool:
-                results = []
-                for n, r in enumerate(pool.imap(_run_window, jobs)):
-                    results.append(r)
-                    nlink += len(r)
-                    bar.update(n + 1, f'{nlink} linkages so far ({what})')
-                    if verbose:
-                        bar.write(f'window {n + 1}/{len(starts)}: {len(r)} linkages, {time.time() - t0:.0f}s')
-        finally:
-            shutil.rmtree(shared, ignore_errors=True)
+        shared = share_arrays(detections, (), pairs.directory)       # detection columns next to the tracklets
+        with ctx.Pool(nproc, initializer=_init, initargs=(shared, devq, multi_gpu)) as pool:
+            results = []
+            for n, r in enumerate(pool.imap(_run_window, jobs)):
+                results.append(r)
+                nlink += len(r)
+                bar.update(n + 1, f'{nlink} linkages so far ({what})')
+                if verbose:
+                    bar.write(f'window {n + 1}/{len(starts)}: {len(r)} linkages, {time.time() - t0:.0f}s')
     bar.close()
     if merge == 'union':
         df = merge_windows(results, 'subset', merge_chi2)

@@ -51,14 +51,15 @@ def test_gpu_worker_takes_its_device(monkeypatch, tmp_path):
     det = make_synthetic(n_mba=20, n_neo=0, false_per_visit=10, seed=2)
     q = mp.get_context('spawn').Queue()
     q.put(3)
-    pairs = ro.build_tracklets(det, {}, workers=1, rate_bands=2)
-    shared = ro.share_arrays(det, pairs, str(tmp_path / 'shared'))
+    det = det.sort_values('night', kind='stable').reset_index(drop=True)
+    store = ro.build_tracklets(det, {}, workers=1, rate_bands=2, directory=str(tmp_path / 'shared'))
+    shared = ro.share_arrays(det, (), store.directory)
     ro._init(shared, q, False)
     assert used == [3]
-    assert isinstance(ro._PAIRS[0], np.memmap) and isinstance(ro._COLS['RA'], np.memmap)
-    job = (int(det.night.min()), 8, hypothesis_grid(1.8, 3.6, 4, 0.006, 3), 30, None, {})
+    assert isinstance(ro._PAIRS.bands[0], np.memmap) and isinstance(ro._COLS['RA'], np.memmap)
+    job = (int(det.night.min()) + 1, 8, hypothesis_grid(1.8, 3.6, 4, 0.006, 3), 30, None, {})
     r = ro._run_window(job)
-    ref = ro.link_window(det.reset_index(drop=True), *job[:3], Backend(False), 30, None, tracklets=pairs)
+    ref = ro.link_window(det, *job[:3], Backend(False), 30, None, tracklets=store)
     assert len(r) > 5 and _key(r) == _key(ref)
 
 

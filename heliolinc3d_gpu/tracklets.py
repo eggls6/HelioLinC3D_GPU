@@ -206,3 +206,169 @@ def split_rate_bands(pairs, rates, edges, overlap=0.5):
         m = (rates >= lo) & (rates <= hi)
         out.append((pairs[m], (float(lo), float(hi))))
     return out
+
+
+# ----------------------------------------------------------------------------------- on-disk tracklet store
+
+class TrackletStore:
+    """Tracklets of a whole data set on disk, memory-mapped, optionally split into rate bands.
+
+    Detections must be sorted by `night` (positional indices). Every band is one int64 (m, 2) file of pairs in
+    night order, with a table of the pair range [start, end) of every night, so a rolling window is a contiguous
+    slice of the file: nothing is copied into memory until a batch is read. Worker processes open the same files
+    (`TrackletStore.open(directory)`), so all of them share one copy in the page cache.
+    """
+
+    def __init__(self, directory, bands, nights, ranges, band_limits, n_unique=None):
+        self.directory, self.bands, self.nights = directory, bands, nights
+        self.n_unique = int(n_unique) if n_unique is not None else int(sum(len(b) for b in bands))
+        self.ranges, self.band_limits = ranges, band_limits      # ranges[b]: (n_nights, 2) starts/ends
+
+    def __len__(self):
+        return len(self.bands)
+
+    @property
+    def total(self):
+        return int(sum(len(b) for b in self.bands))
+
+    def window(self, night_lo, night_hi):
+        """Views (memory-mapped slices) of every band holding the pairs of nights night_lo..night_hi."""
+        k = np.flatnonzero((self.nights >= night_lo) & (self.nights <= night_hi))
+        if not len(k):
+            return [b[0:0] for b in self.bands]
+        return [b[int(r[k[0], 0]):int(r[k[-1], 1])] for b, r in zip(self.bands, self.ranges)]
+
+    @staticmethod
+    def open(directory):
+        meta = np.load(os.path.join(directory, 'tracklets_meta.npz'))
+        nights, nb = meta['nights'], int(meta['n_bands'])
+        bands, ranges = [], []
+        for b in range(nb):
+            r = meta[f'ranges_{b}']
+            n = int(r[-1, 1]) if len(r) else 0
+            f = os.path.join(directory, f'pairs_{b}.bin')
+            bands.append(np.memmap(f, dtype=np.int64, mode='r', shape=(n, 2)) if n else np.zeros((0, 2), np.int64))
+            ranges.append(r)
+        return TrackletStore(directory, bands, nights, ranges, meta['band_limits'], meta['n_unique'])
+
+
+def _band_writer(directory, b):
+    return open(os.path.join(directory, f'pairs_{b}.bin'), 'wb')
+
+
+def build_store(detections, directory, tracklet_kw=None, cross_station=False, max_baseline=0.0, workers=1,
+                rate_bands=1, rate_edges=None, rate_overlap=0.5, callback=None, sample=20_000_000):
+    """Build the tracklets of all nights in parallel and write them to `directory` as a `TrackletStore`.
+
+    Nights are written in order as soon as they are done, so memory holds only the nights in flight. With rate
+    bands, the band edges come from the rates of a random sample of up to `sample` tracklets (equal counts per
+    band) or from `rate_edges`; a second pass over the file writes every band's file. `detections` must be
+    sorted by night.
+    """
+    from . import geometry as ge
+    os.makedirs(directory, exist_ok=True)
+    d = detections
+    night = d.night.values.astype(np.int64)
+    if len(night) and np.any(np.diff(night) < 0):
+        raise ValueError('build_store needs detections sorted by night')
+    u = ge.radec_to_ecliptic_unit(np, d.RA.values, d.DEC.values)
+    t = d.time.values.astype(float)
+    st = (d.station.values if 'station' in d else np.zeros(len(d))).astype(np.int64)
+    obs = d[['x_obs', 'y_obs', 'z_obs']].values.astype(float)
+    tk = dict(dtmin=5/1440, dtmax=2/24, ratemax_deg=3.0, ratemin_deg=1e-3, rho_floor=0.05)
+    tk.update(tracklet_kw or {})
+    kw = dict(tk, cross_station=cross_station, max_baseline=max_baseline)
+    nights = np.unique(night)
+    bounds = np.searchsorted(night, np.r_[nights, nights[-1] + 1]) if len(nights) else np.zeros(1, np.int64)
+    groups = []                                   # (night, rows) per night; stations are split inside the job
+    for k, n in enumerate(nights):
+        groups.append((n, np.arange(bounds[k], bounds[k + 1])))
+
+    def jobs():
+        for n, g in groups:
+            yield g, u[g], t[g], st[g], obs[g], kw
+
+    if not workers or workers < 0:
+        workers = os.cpu_count() or 1
+    allf = os.path.join(directory, 'pairs_all.bin')
+    counts = []
+    with open(allf, 'wb') as fh:
+        def put(p):
+            p = p[np.lexsort((p[:, 1], p[:, 0]))] if len(p) else np.zeros((0, 2), np.int64)
+            fh.write(np.ascontiguousarray(p, np.int64).tobytes())
+            counts.append(len(p))
+        if workers > 1 and len(groups) > 1:
+            from multiprocessing import get_context
+            with get_context('spawn').Pool(min(workers, len(groups))) as pool:
+                for k, p in enumerate(pool.imap(_night_store_job, jobs())):    # ordered: night by night
+                    put(p)
+                    if callback is not None:
+                        callback(k + 1, len(groups))
+        else:
+            for k, job in enumerate(jobs()):
+                put(_night_store_job(job))
+                if callback is not None:
+                    callback(k + 1, len(groups))
+    ends = np.cumsum(counts, dtype=np.int64)
+    ranges_all = np.stack([ends - np.asarray(counts, np.int64), ends], 1) if counts else np.zeros((0, 2), np.int64)
+    total = int(ends[-1]) if len(ends) else 0
+    allp = np.memmap(allf, dtype=np.int64, mode='r', shape=(total, 2)) if total else np.zeros((0, 2), np.int64)
+    if (rate_bands or 1) <= 1 and rate_edges is None:
+        os.replace(allf, os.path.join(directory, 'pairs_0.bin'))
+        limits = np.array([[tk['ratemin_deg'], tk['ratemax_deg']]])
+        np.savez(os.path.join(directory, 'tracklets_meta.npz'), nights=nights, n_bands=1, ranges_0=ranges_all,
+                 band_limits=limits, n_unique=total)
+        return TrackletStore.open(directory)
+    # band edges from a sample of rates
+    rng = np.random.default_rng(0)
+    smp = np.sort(rng.choice(total, size=min(sample, total), replace=False)) if total else np.zeros(0, np.int64)
+    srates = pair_rates(u, t, np.asarray(allp[smp])) if len(smp) else np.zeros(0)
+    edges = rate_band_edges(srates, rate_bands, rate_edges, (tk['ratemin_deg'], tk['ratemax_deg']))
+    limits = []
+    for k in range(len(edges) - 1):
+        lo, hi = edges[k]/(1 + rate_overlap), edges[k + 1]*(1 + rate_overlap)
+        limits.append((edges[0] if k == 0 else lo, edges[-1] if k == len(edges) - 2 else hi))
+    limits = np.array(limits)
+    nb = len(limits)
+    files = [_band_writer(directory, b) for b in range(nb)]
+    bcounts = np.zeros((nb, len(counts)), np.int64)
+    try:
+        for g, (s, e) in enumerate(ranges_all):
+            for c0 in range(int(s), int(e), 50_000_000):
+                p = np.asarray(allp[c0:min(int(e), c0 + 50_000_000)])
+                r = pair_rates(u, t, p)
+                for b, (lo, hi) in enumerate(limits):
+                    q = p[(r >= lo) & (r <= hi)]
+                    files[b].write(q.tobytes())
+                    bcounts[b, g] += len(q)
+    finally:
+        for f in files:
+            f.close()
+    del allp
+    os.remove(allf)
+    meta = dict(nights=nights, n_bands=nb, band_limits=limits, n_unique=total)
+    for b in range(nb):
+        e = np.cumsum(bcounts[b])
+        meta[f'ranges_{b}'] = np.stack([e - bcounts[b], e], 1)
+    np.savez(os.path.join(directory, 'tracklets_meta.npz'), **meta)
+    return TrackletStore.open(directory)
+
+
+def _night_store_job(args):
+    """All pairs of one night (every station; cross-station pairs if requested), as global indices."""
+    idx, u, t, station, obs, kw = args
+    kw = dict(kw)
+    cross = kw.pop('cross_station')
+    max_baseline = kw.pop('max_baseline')
+    if cross:
+        p = _night_pairs_kdtree(u, t, station, obs, cross_station=True, max_baseline=max_baseline, **kw)
+        return idx[p] if len(p) else np.zeros((0, 2), np.int64)
+    out = []
+    for s in np.unique(station):
+        m = np.flatnonzero(station == s)
+        if len(m) < 2:
+            continue
+        p = _night_pairs_exposures(u[m], t[m], station[m], obs[m], **kw)
+        if len(p):
+            out.append(idx[m[p]])
+    return np.vstack(out) if out else np.zeros((0, 2), np.int64)
