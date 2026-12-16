@@ -341,8 +341,10 @@ def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_i
         progress_interval: seconds between lines in 'log' mode.
         tracklet_workers: processes for building the tracklets of all nights once, before the windows
             (0: all CPUs). Every window then reuses the pairs of its nights.
-        rate_bands, rate_edges, rate_overlap: link the tracklets in rate bands, one after another inside each
-            window, to bound memory; see `build_tracklets`.
+        rate_bands: number of equal-count rate bands; the tracklets of each band are linked one after another
+            inside each window, to bound memory (see `build_tracklets`).
+        rate_edges: explicit band edges [deg/day], instead of `rate_bands`.
+        rate_overlap: fractional overlap of neighbouring bands (default 0.5).
         gpus: list of CUDA device ids; with more than one, windows are spread over them, one process per GPU.
         **linker_kw: passed to `HelioLinC` (cr, light_time, cross_station, ...).
 

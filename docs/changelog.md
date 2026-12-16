@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 (2026-12)
+
+- First 0.3 release: rolls up 0.2.23 to 0.2.29 (parallel tracklets on disk, GPU batches and tiles, several GPUs,
+  rate bands, shared memory-mapped workers).
+- Fixed the strict docs build (`mkdocs build --strict`): the `rolling` docstring listed `rate_bands`,
+  `rate_edges` and `rate_overlap` in one entry, which griffe rejects. They are now documented separately.
+
 ## 0.2.29 (2026-12)
 
 - **Parallel rate-band split.** After the tracklet build, sorting the tracklets into rate bands ran on one core
