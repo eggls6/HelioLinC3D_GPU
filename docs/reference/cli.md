@@ -5,8 +5,8 @@ Installing the package provides the `heliolinc3d-gpu` command with twelve subcom
 ## heliolinc3d-gpu simulate
 
 ```text
-usage: heliolinc3d-gpu simulate [-h] [--n-mba N_MBA] [--n-neo N_NEO] [--stations {1,2}]
-                                [--false-per-visit FALSE_PER_VISIT] [--field-deg FIELD_DEG]
+usage: heliolinc3d-gpu simulate [-h] [--n-mba N_MBA] [--n-neo N_NEO] [--n-iso N_ISO] [--n-comet N_COMET]
+                                [--stations {1,2}] [--false-per-visit FALSE_PER_VISIT] [--field-deg FIELD_DEG]
                                 [--seed SEED]
                                 output
 
@@ -17,6 +17,8 @@ options:
   -h, --help            show this help message and exit
   --n-mba N_MBA         main-belt objects (default: 200)
   --n-neo N_NEO         near-Earth objects (default: 20)
+  --n-iso N_ISO         interstellar objects (hyperbolic, 10-60 km/s excess speed) (default: 0)
+  --n-comet N_COMET     near-parabolic comets (|1/a| < 0.002 /au, either sign) (default: 0)
   --stations {1,2}      1: Earth; 2: Earth + L2-like (default: 1)
   --false-per-visit FALSE_PER_VISIT
                         false detections per visit (default: 200)
@@ -93,7 +95,7 @@ usage: heliolinc3d-gpu link [-h] [-o OUTPUT] [--r-min R_MIN] [--r-max R_MAX] [--
                             [--rate-bands RATE_BANDS] [--rate-edges RATE [RATE ...]] [--rate-overlap RATE_OVERLAP]
                             [--tracklet-workers TRACKLET_WORKERS] [--thin-gap THIN_GAP] [--thin-repeats THIN_REPEATS]
                             [--reattach-arcsec REATTACH_ARCSEC] [--cross-station] [--max-baseline MAX_BASELINE]
-                            [--rho-floor RHO_FLOOR] [--cr CR] [--fixed-radius] [--tscale TSCALE]
+                            [--rho-floor RHO_FLOOR] [--cr CR] [--vinf-max KM_S] [--fixed-radius] [--tscale TSCALE]
                             [--min-samples MIN_SAMPLES] [--min-nights MIN_NIGHTS] [--split-levels SPLIT_LEVELS]
                             [--trim TRIM] [--var-limit VAR_LIMIT] [--chi2-iters CHI2_ITERS] [--chi2-max CHI2_MAX]
                             [--chi2-max-3night CHI2_MAX_3NIGHT] [--min-motion ARCSEC_PER_H]
@@ -161,6 +163,9 @@ tracklets:
 
 clustering and filtering:
   --cr CR               clustering radius [au] at 1 au range (default: 0.002)
+  --vinf-max KM_S       also admit unbound arrows up to this hyperbolic excess speed [km/s] (v^2 < 2GM/r + vinf^2); 0
+                        keeps bound orbits only. For dedicated comet/interstellar-object searches, with a wider
+                        --rdot-max (see the Unbound objects guide) (default: 0.0)
   --fixed-radius        do not scale the radius with range
   --tscale TSCALE       velocity scale [day]; a quarter of the window if unset
   --min-samples MIN_SAMPLES

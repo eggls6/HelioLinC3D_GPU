@@ -53,7 +53,8 @@ def _to_radec(d):
 
 def make_synthetic(n_mba=200, n_neo=20, nights=(0, 1, 3, 6, 9, 12), visits_per_night=2, visit_gap=0.025,
                    field_deg=8.0, false_per_visit=200, stations=1, l2_offset=0.01, sigma_arcsec=0.1,
-                   tref=61000.0, seed=1):
+                   tref=61000.0, seed=1, n_iso=0, n_comet=0, iso_vinf_kms=(10.0, 60.0), comet_inv_a=(-2e-3, 2e-3),
+                   iso_rho_au=(0.3, 4.0)):
     """Simulate an opposition field observed on a few nights by one or two stations.
 
     Args:
@@ -69,10 +70,17 @@ def make_synthetic(n_mba=200, n_neo=20, nights=(0, 1, 3, 6, 9, 12), visits_per_n
         sigma_arcsec: astrometric noise (1-sigma per coordinate).
         tref: MJD of the middle of the observing window.
         seed: random seed.
+        n_iso: number of interstellar objects (hyperbolic, excess speed uniform in `iso_vinf_kms` [km/s],
+            isotropic directions) inside the field at the reference epoch, `iso_rho_au` from the observer.
+        n_comet: number of near-parabolic comets (1/a uniform in `comet_inv_a` [1/au], negative = hyperbolic,
+            isotropic directions) inside the field at the reference epoch, 0.5 to 5 au from the observer.
+        iso_vinf_kms: (min, max) hyperbolic excess speed of the interstellar objects [km/s].
+        comet_inv_a: (min, max) inverse semi-major axis of the comets [1/au].
+        iso_rho_au: (min, max) observer distance of the interstellar objects at the reference epoch [au].
 
     Returns:
         DataFrame with the input columns `HelioLinC` expects plus the truth column `obj`
-        (`M...` main belt, `N...` NEO, `FD` false detection).
+        (`M...` main belt, `N...` NEO, `I...` interstellar, `C...` comet, `FD` false detection).
     """
     rng = np.random.default_rng(seed)
     nights = np.asarray(nights, float)
@@ -96,6 +104,20 @@ def make_synthetic(n_mba=200, n_neo=20, nights=(0, 1, 3, 6, 9, 12), visits_per_n
             k = np.flatnonzero(ok)[:n - got]
             X.append(x[k]); V.append(v[k]); names += [f'{tag}{got + i:05d}' for i in range(len(k))]
             got += len(k)
+    for tag, n, rho_range in (('I', n_iso, iso_rho_au), ('C', n_comet, (0.5, 5.0))):
+        if not n:
+            continue
+        # directions inside the field, ranges uniform; isotropic velocity with the speed of the chosen energy
+        a1, a2 = rng.uniform(-1, 1, (2, n))*np.sin(np.radians(0.95*field_deg))
+        d = centre[None, :]*np.sqrt(1 - a1**2 - a2**2)[:, None] + a1[:, None]*ex + a2[:, None]*ez
+        x = E0[None, :] + rng.uniform(*rho_range, n)[:, None]*d
+        r = np.linalg.norm(x, axis=1)
+        if tag == 'I':
+            v2 = 2*GM/r + (rng.uniform(*iso_vinf_kms, n)*86400/149597870.7)**2
+        else:
+            v2 = GM*(2/r - rng.uniform(*comet_inv_a, n))
+        w = rng.normal(size=(n, 3)); w /= np.linalg.norm(w, axis=1)[:, None]
+        X.append(x); V.append(w*np.sqrt(v2)[:, None]); names += [f'{tag}{i:05d}' for i in range(n)]
     X, V, names = np.vstack(X), np.vstack(V), np.array(names)
 
     rows = []
@@ -136,14 +158,16 @@ def evaluate(detections, result, min_nights=3, cuts=(np.inf, 100, 10, 3)):
     all its detections belong to one real object (`FD` and empty labels are false detections).
 
     Returns:
-        DataFrame with one row per reduced-chi^2 cut: objects found per class (`M`, `N`, other),
+        DataFrame with one row per reduced-chi^2 cut: objects found per class (MBA `M`, NEO `N`,
+        ISO `I`, comet `C`, other; classes without findable objects are left out),
         cluster count and impure-cluster count.
     """
     obj = detections.set_index('obsId').obj.astype(str)
     nn = detections[detections.obj.astype(str) != 'FD'].groupby('obj').night.nunique()
     findable = set(nn[nn >= min_nights].index)
-    cls = lambda o: 'MBA' if o.startswith('M') else 'NEO' if o.startswith('N') else 'other'
-    nfind = {c: sum(cls(o) == c for o in findable) for c in ('MBA', 'NEO', 'other')}
+    classes = ('MBA', 'NEO', 'ISO', 'comet', 'other')
+    cls = lambda o: {'M': 'MBA', 'N': 'NEO', 'I': 'ISO', 'C': 'comet'}.get(o[:1], 'other')
+    nfind = {c: sum(cls(o) == c for o in findable) for c in classes}
     who = [set(obj.loc[list(ids)]) for ids in result.obsIds] if len(result) else []
     pure = np.array([len(s) == 1 and next(iter(s)) not in ('FD', '', 'nan') for s in who], bool)
     first = np.array([next(iter(s)) for s in who], object)
@@ -152,7 +176,7 @@ def evaluate(detections, result, min_nights=3, cuts=(np.inf, 100, 10, 3)):
         m = (result.chi2_red.values < c) if len(result) else np.zeros(0, bool)
         found = set(first[m & pure]) & findable
         row = {'chi2_red <': c, 'clusters': int(m.sum()), 'impure': int((m & ~pure).sum())}
-        for k in ('MBA', 'NEO', 'other'):
+        for k in classes:
             if nfind[k]:
                 row[k] = f'{sum(cls(o) == k for o in found)}/{nfind[k]}'
         out.append(row)

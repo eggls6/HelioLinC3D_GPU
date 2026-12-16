@@ -103,6 +103,7 @@ nav:
       - Mean-state filtering and χ² ranking: guide/ranking.md
       - Purity and dense cadence: guide/purity.md
       - Multiple observing stations: guide/multi-station.md
+      - "Unbound objects: comets and ISOs": guide/unbound.md
       - Running on a GPU: guide/gpu.md
       - Rolling windows: guide/rolling.md
       - Findability and scoring: guide/findability.md

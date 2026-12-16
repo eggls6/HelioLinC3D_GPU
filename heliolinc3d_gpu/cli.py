@@ -8,6 +8,7 @@ import pandas as pd
 
 from . import __version__
 from .backend import Backend, parse_gpus
+from .constants import KM_S
 from .linker import HelioLinC, hypothesis_grid
 from .synthetic import make_synthetic, evaluate
 from . import purify
@@ -85,7 +86,8 @@ def _linker_kwargs(a):
               sc_iter=a.sc_iter, roots=tuple(a.roots), mean_state_var_limit=a.var_limit, trim=a.trim,
               rho_scaled_radius=not a.fixed_radius, cross_station=a.cross_station, max_baseline=a.max_baseline,
               tref=a.tref, tscale=a.tscale, split_levels=a.split_levels,
-              batch_pairs='auto' if str(a.batch_pairs) == 'auto' else int(float(a.batch_pairs)))
+              batch_pairs='auto' if str(a.batch_pairs) == 'auto' else int(float(a.batch_pairs)),
+              vinf_max=a.vinf_max*KM_S)
     tk = {}
     if a.rate_range is not None:
         tk['ratemin_deg'], tk['ratemax_deg'] = a.rate_range
@@ -257,7 +259,7 @@ def cmd_motion(a):
 
 def cmd_simulate(a):
     df = make_synthetic(n_mba=a.n_mba, n_neo=a.n_neo, stations=a.stations, false_per_visit=a.false_per_visit,
-                        field_deg=a.field_deg, seed=a.seed)
+                        field_deg=a.field_deg, seed=a.seed, n_iso=a.n_iso, n_comet=a.n_comet)
     df.to_csv(a.output, index=False)
     print(f'wrote {len(df)} detections ({a.stations} station(s)) to {a.output}')
 
@@ -389,6 +391,8 @@ def build_parser():
     s.add_argument('output', help='CSV file to write')
     s.add_argument('--n-mba', type=int, default=200, help='main-belt objects')
     s.add_argument('--n-neo', type=int, default=20, help='near-Earth objects')
+    s.add_argument('--n-iso', type=int, default=0, help='interstellar objects (hyperbolic, 10-60 km/s excess speed)')
+    s.add_argument('--n-comet', type=int, default=0, help='near-parabolic comets (|1/a| < 0.002 /au, either sign)')
     s.add_argument('--stations', type=int, default=1, choices=(1, 2), help='1: Earth; 2: Earth + L2-like')
     s.add_argument('--false-per-visit', type=int, default=200, help='false detections per visit')
     s.add_argument('--field-deg', type=float, default=8.0, help='field half-width [deg]')
@@ -447,6 +451,10 @@ def build_parser():
     g.add_argument('--rho-floor', type=float, help='closest range [au] for the cross-station parallax widening; 0.05 if unset')
     g = l.add_argument_group('clustering and filtering')
     g.add_argument('--cr', type=float, default=0.002, help='clustering radius [au] at 1 au range')
+    g.add_argument('--vinf-max', type=float, default=0.0, metavar='KM_S',
+                   help='also admit unbound arrows up to this hyperbolic excess speed [km/s] (v^2 < 2GM/r + vinf^2); '
+                        '0 keeps bound orbits only. For dedicated comet/interstellar-object searches, with a wider '
+                        '--rdot-max (see the Unbound objects guide)')
     g.add_argument('--fixed-radius', action='store_true', help='do not scale the radius with range')
     g.add_argument('--tscale', type=float, default=None, help='velocity scale [day]; a quarter of the window if unset')
     g.add_argument('--min-samples', type=int, default=3, help='DBSCAN min_samples')

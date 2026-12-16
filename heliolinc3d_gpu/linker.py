@@ -73,13 +73,17 @@ class HelioLinC:
             With more tracklets than one batch, the pairs stay in host memory and go to the device batch by
             batch, so device memory for the per-hypothesis arrays is bounded by the batch, not by the number of
             tracklets. Results do not depend on it.
+        vinf_max: hyperbolic excess speed [au/day] up to which arrows are admissible. An arrow is kept if its
+            heliocentric speed v satisfies v^2 < 2 GM / r + vinf_max^2. The default 0 keeps bound orbits only;
+            set it (e.g. 60 km/s = 0.0347 au/day) for dedicated searches for interstellar objects and
+            near-parabolic or hyperbolic comets, together with a wider rdot grid.
     """
 
     def __init__(self, detections, backend=None, cr=0.002, min_samples=3, min_nights=3, tscale=None,
                  rho_scaled_radius=True, light_time=True, sc_iter=2, roots=(1, -1),
                  mean_state_var_limit=None, trim=0.25, tracklet_kw=None, cross_station=False,
                  max_baseline=0.0, tref=None, split_levels=3, tracklets=None, tracklet_workers=1,
-                 batch_pairs='auto', tracklet_offset=0):
+                 batch_pairs='auto', tracklet_offset=0, vinf_max=0.0):
         self.B = backend or Backend()
         xp = self.xp = self.B.xp
         d = detections.reset_index(drop=True)
@@ -98,6 +102,8 @@ class HelioLinC:
         self.rho_scaled, self.light_time, self.sc_iter, self.roots = rho_scaled_radius, light_time, sc_iter, roots
         self.var_limit, self.trim = mean_state_var_limit, trim
         self.split_levels = split_levels
+        # admissible heliocentric speed: v^2 < 2 GM / r + vinf_max^2 (0: bound orbits only)
+        self.vinf2 = float(vinf_max)**2
         # exposure id per detection: same station and same time to 0.1 s
         self.expo = np.unique(np.stack([st, np.round(d.time.values*864000).astype(np.int64)], 1), axis=0,
                               return_inverse=True)[1].ravel()
@@ -152,7 +158,7 @@ class HelioLinC:
             return None
         # exact, hypothesis-specific superset cut on the one-time tracklets (pair-once banding)
         rho_min = 0.9*float(xp.nanmin(rho)); r_min = 0.9*float(xp.nanmin(rr))
-        vesc = (2*GM/max(r_min, 0.05))**0.5
+        vesc = (2*GM/max(r_min, 0.05) + self.vinf2)**0.5
         parts = []
         for b in range(self.nbatches):
             s = b*self.batch
@@ -200,7 +206,7 @@ class HelioLinC:
             v = (Pj - Pi)/(tej - tei)[:, None]
         rP = xp.sqrt(xp.sum(Pi*Pi, axis=1))
         ok = xp.isfinite(rP) & xp.isfinite(v).all(axis=1)
-        ok &= xp.sum(v*v, axis=1) < 2*GM/xp.where(ok, rP, 1.0)        # admissible: heliocentric bound
+        ok &= xp.sum(v*v, axis=1) < 2*GM/xp.where(ok, rP, 1.0) + self.vinf2   # admissible: bound (+ vinf_max)
         k = xp.nonzero(ok)[0]
         if k.size == 0:
             return None

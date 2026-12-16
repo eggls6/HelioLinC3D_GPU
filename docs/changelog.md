@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.4 (2026-12)
+
+- **Dedicated searches for unbound objects** (comets, interstellar objects). New option `link --vinf-max KM_S`
+  (`HelioLinC(vinf_max=)` in au/day): arrows are admissible when v^2 < 2GM/r + vinf_max^2, and the speed bound
+  of the one-time tracklet pre-selection is widened the same way. The default 0 keeps the bound-only cut, so the
+  main search is unchanged. New guide page "Unbound objects" with the recommended settings (also a wider ṙ grid and
+  `--ratemax-deg`). On a synthetic field with close, fast ISOs (40 to 100 km/s, 0.1 to 1.5 au) the dedicated search
+  found 32/32 versus 20/32 for the default search, with MBAs and NEOs unchanged.
+- `make_synthetic` / `simulate`: interstellar objects (`n_iso`, `I...`) and near-parabolic comets (`n_comet`,
+  `C...`); `evaluate` reports them as classes `ISO` and `comet`. New constant `KM_S`. Tests in
+  `tests/test_unbound.py`.
+
 ## 0.3.3 (2026-12)
 
 - **Hypotheses of a window split over CPU processes.** With rolling windows, `--workers N` used to give every
