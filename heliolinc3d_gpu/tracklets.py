@@ -252,8 +252,52 @@ class TrackletStore:
         return TrackletStore(directory, bands, nights, ranges, meta['band_limits'], meta['n_unique'])
 
 
-def _band_writer(directory, b):
-    return open(os.path.join(directory, f'pairs_{b}.bin'), 'wb')
+_SPLIT_CHUNK = 10_000_000
+
+
+def _split_open(common):
+    directory, total, limits, cdt = common
+    pairs = np.memmap(os.path.join(directory, 'pairs_all.bin'), dtype=np.int64, mode='r', shape=(total, 2))
+    codes = np.memmap(os.path.join(directory, '_codes.bin'), dtype=np.dtype(cdt), mode='r+', shape=(max(total, 1),))
+    return pairs, codes
+
+
+def _split_count_job(args):
+    """Pass A of the band split: band bit mask of every tracklet in rows c0:c1, and the count per band."""
+    common, c0, c1 = args
+    directory, total, limits, cdt = common
+    pairs, codes = _split_open(common)
+    u = np.load(os.path.join(directory, '_u.npy'), mmap_mode='r')
+    t = np.load(os.path.join(directory, '_t.npy'), mmap_mode='r')
+    p = np.asarray(pairs[c0:c1])
+    r = pair_rates(u, t, p)
+    code = np.zeros(len(p), np.dtype(cdt))
+    n = np.zeros(len(limits), np.int64)
+    for b, (lo, hi) in enumerate(limits):
+        m = (r >= lo) & (r <= hi)
+        code[m] |= np.dtype(cdt).type(1 << b)
+        n[b] = int(m.sum())
+    codes[c0:c1] = code
+    codes.flush()
+    return n
+
+
+def _split_write_job(args):
+    """Pass B of the band split: copy the tracklets of rows c0:c1 to their offsets in every band file."""
+    common, btot, c0, c1, offs = args
+    directory = common[0]
+    pairs, codes = _split_open(common)
+    p = np.asarray(pairs[c0:c1])
+    code = np.asarray(codes[c0:c1])
+    for b in range(len(btot)):
+        q = p[(code >> b) & 1 == 1]
+        if not len(q):
+            continue
+        out = np.memmap(os.path.join(directory, f'pairs_{b}.bin'), dtype=np.int64, mode='r+',
+                        shape=(int(btot[b]), 2))
+        out[int(offs[b]):int(offs[b]) + len(q)] = q
+        out.flush()
+        del out
 
 
 def build_store(detections, directory, tracklet_kw=None, cross_station=False, max_baseline=0.0, workers=1,
@@ -330,21 +374,49 @@ def build_store(detections, directory, tracklet_kw=None, cross_station=False, ma
         limits.append((edges[0] if k == 0 else lo, edges[-1] if k == len(edges) - 2 else hi))
     limits = np.array(limits)
     nb = len(limits)
-    files = [_band_writer(directory, b) for b in range(nb)]
-    bcounts = np.zeros((nb, len(counts)), np.int64)
-    try:
-        for g, (s, e) in enumerate(ranges_all):
-            for c0 in range(int(s), int(e), 50_000_000):
-                p = np.asarray(allp[c0:min(int(e), c0 + 50_000_000)])
-                r = pair_rates(u, t, p)
-                for b, (lo, hi) in enumerate(limits):
-                    q = p[(r >= lo) & (r <= hi)]
-                    files[b].write(q.tobytes())
-                    bcounts[b, g] += len(q)
-    finally:
-        for f in files:
-            f.close()
+    if nb > 64:
+        raise ValueError('at most 64 rate bands')
     del allp
+    # band split in parallel: pass A marks the bands of every tracklet (bit mask) and counts them per chunk,
+    # pass B copies every chunk's tracklets to its place in the band files.
+    np.save(os.path.join(directory, '_u.npy'), u)
+    np.save(os.path.join(directory, '_t.npy'), t)
+    code_dtype = np.uint8 if nb <= 8 else np.uint16 if nb <= 16 else np.uint32 if nb <= 32 else np.uint64
+    codef = os.path.join(directory, '_codes.bin')
+    with open(codef, 'wb') as fh:
+        fh.truncate(max(total, 1)*np.dtype(code_dtype).itemsize)
+    chunks = [(g, c0, min(int(e), c0 + _SPLIT_CHUNK)) for g, (s, e) in enumerate(ranges_all)
+              for c0 in range(int(s), int(e), _SPLIT_CHUNK)]
+    common = (directory, total, limits, np.dtype(code_dtype).str)
+    nproc = max(1, min(workers, len(chunks)))
+    pool = None
+    try:
+        if nproc > 1:
+            from multiprocessing import get_context
+            pool = get_context('spawn').Pool(nproc)
+            mapper = lambda f, it: pool.imap(f, it)
+        else:
+            mapper = map
+        ccounts = np.array(list(mapper(_split_count_job, [(common, c0, c1) for _, c0, c1 in chunks])),
+                           np.int64).reshape(len(chunks), nb)
+        btot = ccounts.sum(0)
+        for b in range(nb):
+            with open(os.path.join(directory, f'pairs_{b}.bin'), 'wb') as fh:
+                fh.truncate(int(btot[b])*16)
+        offs = np.cumsum(ccounts, 0) - ccounts
+        list(mapper(_split_write_job, [(common, btot, c0, c1, offs[k]) for k, (_, c0, c1) in enumerate(chunks)]))
+    finally:
+        if pool is not None:
+            pool.close()
+            pool.join()
+        for f in ('_u.npy', '_t.npy', '_codes.bin'):
+            try:
+                os.remove(os.path.join(directory, f))
+            except OSError:
+                pass
+    bcounts = np.zeros((nb, len(counts)), np.int64)
+    for k, (g, _, _) in enumerate(chunks):
+        bcounts[:, g] += ccounts[k]
     os.remove(allf)
     meta = dict(nights=nights, n_bands=nb, band_limits=limits, n_unique=total)
     for b in range(nb):

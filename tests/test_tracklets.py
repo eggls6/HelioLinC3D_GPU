@@ -1,3 +1,4 @@
+import os
 import numpy as np
 import pandas as pd
 
@@ -84,3 +85,28 @@ def test_store_matches_in_memory_tracklets(tmp_path):
     assert {tuple(x) for x in np.asarray(w)} == {p for p in ref if p[0] in set(rows)}
     sb = build_store(det, str(tmp_path / 's2'), workers=1, rate_bands=3)
     assert len(sb) == 3 and set().union(*({tuple(x) for x in np.asarray(b)} for b in sb.bands)) == ref
+
+
+def test_parallel_band_split_matches_memory(tmp_path, monkeypatch):
+    from heliolinc3d_gpu import tracklets as tr
+    from heliolinc3d_gpu.synthetic import make_synthetic
+    from heliolinc3d_gpu import geometry as ge
+    det = make_synthetic(n_mba=30, n_neo=2, false_per_visit=40, seed=2)
+    det = det.sort_values('night', kind='stable').reset_index(drop=True)
+    monkeypatch.setattr(tr, '_SPLIT_CHUNK', 97)          # many chunks per night
+    a = tr.build_store(det, str(tmp_path / 'a'), workers=3, rate_bands=4)
+    b = tr.build_store(det, str(tmp_path / 'b'), workers=1, rate_bands=4)
+    pairs = np.asarray(tr.night_tracklets(det))
+    pairs = pairs[np.lexsort((pairs[:, 1], pairs[:, 0]))]
+    u = ge.radec_to_ecliptic_unit(np, det.RA.values, det.DEC.values)
+    r = tr.pair_rates(u, det.time.values.astype(float), pairs)
+    nights = det.night.values[pairs[:, 0]]
+    for k, (lo, hi) in enumerate(a.band_limits):
+        ref = pairs[(r >= lo) & (r <= hi)]
+        ref = ref[np.argsort(nights[(r >= lo) & (r <= hi)], kind='stable')]
+        assert np.array_equal(np.asarray(a.bands[k]), np.asarray(b.bands[k]))
+        assert {tuple(x) for x in ref} == {tuple(x) for x in np.asarray(a.bands[k])}
+        for n in np.unique(det.night):                  # window ranges stay correct
+            w = np.asarray(a.window(n, n)[k])
+            assert set(det.night.values[w[:, 0]]) <= {n}
+    assert not any(f.startswith('_') for f in os.listdir(tmp_path / 'a'))

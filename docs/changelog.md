@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.29 (2026-12)
+
+- **Parallel rate-band split.** After the tracklet build, sorting the tracklets into rate bands ran on one core
+  (about 300 ns per tracklet, so roughly 35 minutes for the 6.5 billion DP2 tracklets). It now runs over chunks of
+  10 million tracklets on `--tracklet-workers` processes: a first pass marks the bands of every tracklet and counts
+  them, a second pass copies every chunk to its place in the band files. Same band files as before (test in
+  `tests/test_tracklets.py`); 2.7x faster on 4 cores, and limited by disk speed on many cores.
+
 ## 0.2.28 (2026-12)
 
 - **Tracklets live on disk, not in RAM.** The tracklet build writes the pairs of every night straight to a
