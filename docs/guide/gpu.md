@@ -98,7 +98,7 @@ Time spent waiting for the device shows up in the functions that synchronise (`g
 
 ## Several GPUs
 
-`link --gpus all` (or `--gpus 0,1,3`) runs one process per GPU. With `--window-nights`, the windows are spread over
+`link --gpus all` (or `--gpus 0,1,3`) runs one process per GPU. The processes memory-map the tracklets and detections from `.npy` files in `TMPDIR` (16 bytes per tracklet), so they share one copy. With `--window-nights`, the windows are spread over
 the GPUs; without windows, the hypotheses (per rate band) are. Tracklets are built once in the main process and
 shared; the final merge and union refit run on the current GPU.
 

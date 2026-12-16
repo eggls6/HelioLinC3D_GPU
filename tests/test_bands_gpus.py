@@ -43,7 +43,7 @@ def test_parse_gpus():
     assert parse_gpus('0,2, 3') == [0, 2, 3]
 
 
-def test_gpu_worker_takes_its_device(monkeypatch):
+def test_gpu_worker_takes_its_device(monkeypatch, tmp_path):
     """The per-GPU pool worker takes one id from the queue, makes it current and links its window."""
     import heliolinc3d_gpu.backend as be
     used = []
@@ -51,11 +51,15 @@ def test_gpu_worker_takes_its_device(monkeypatch):
     det = make_synthetic(n_mba=20, n_neo=0, false_per_visit=10, seed=2)
     q = mp.get_context('spawn').Queue()
     q.put(3)
-    pairs = ro.build_tracklets(det, {}, workers=1)
-    ro._init(det, pairs, q, False)
+    pairs = ro.build_tracklets(det, {}, workers=1, rate_bands=2)
+    shared = ro.share_arrays(det, pairs, str(tmp_path / 'shared'))
+    ro._init(shared, q, False)
     assert used == [3]
-    r = ro._run_window((int(det.night.min()), 8, hypothesis_grid(1.8, 3.6, 4, 0.006, 3), 30, None, {}))
-    assert len(r) > 5
+    assert isinstance(ro._PAIRS[0], np.memmap) and isinstance(ro._COLS['RA'], np.memmap)
+    job = (int(det.night.min()), 8, hypothesis_grid(1.8, 3.6, 4, 0.006, 3), 30, None, {})
+    r = ro._run_window(job)
+    ref = ro.link_window(det.reset_index(drop=True), *job[:3], Backend(False), 30, None, tracklets=pairs)
+    assert len(r) > 5 and _key(r) == _key(ref)
 
 
 def test_cli_link_bands_with_worker_pool(tmp_path):

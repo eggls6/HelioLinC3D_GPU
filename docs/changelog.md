@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.26 (2026-12)
+
+- **Shared, memory-mapped data for worker processes.** With `--workers N` or `--gpus`, the tracklets of every rate
+  band and the linker's detection columns are written once as `.npy` files to a temporary directory (`TMPDIR`)
+  and memory-mapped by every worker. Before, each worker received its own pickled copy: with 6.5 billion
+  tracklets (about 100 GB) that is 100 GB per process. A rolling-window worker now copies only the detections and
+  tracklets of the window it links. The directory is removed at the end. Point `TMPDIR` at a disk with room for
+  16 bytes per tracklet plus about 80 bytes per detection.
+- New `rolling.share_arrays`, `rolling.load_shared`.
+
 ## 0.2.25 (2026-12)
 
 - **Several GPUs:** `link --gpus all` or `--gpus 0,1,3` runs one process per GPU (CuPy device per process).

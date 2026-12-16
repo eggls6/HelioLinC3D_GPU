@@ -220,24 +220,66 @@ def build_tracklets(detections, linker_kw, workers=0, rate_bands=1, rate_edges=N
     return [pb for pb, _ in bands]
 
 
-_DET = None
+#: detection columns the linker reads; the rest stays in the main process
+LINK_COLUMNS = ('obsId', 'time', 'RA', 'DEC', 'night', 'station', 'x_obs', 'y_obs', 'z_obs', 'sigma_arcsec')
+
+
+def share_arrays(detections, bands, directory=None):
+    """Write the linker's detection columns and the tracklets of every band as .npy files, so that worker
+    processes memory-map them (one copy in the page cache) instead of each receiving a pickled copy.
+    Returns the directory (a new temporary one unless given)."""
+    import tempfile
+    d = directory or tempfile.mkdtemp(prefix='heliolinc_shared_')
+    os.makedirs(d, exist_ok=True)
+    for c in LINK_COLUMNS:
+        if c in detections:
+            np.save(os.path.join(d, f'det_{c}.npy'), detections[c].to_numpy(), allow_pickle=True)
+    for k, pb in enumerate(bands):
+        np.save(os.path.join(d, f'pairs_{k}.npy'), np.ascontiguousarray(pb, dtype=np.int64))
+    return d
+
+
+def load_shared(directory):
+    """(dict of detection columns, list of band pair arrays), memory-mapped from `share_arrays` output."""
+    cols, bands = {}, []
+    for c in LINK_COLUMNS:
+        f = os.path.join(directory, f'det_{c}.npy')
+        if os.path.exists(f):
+            try:
+                cols[c] = np.load(f, mmap_mode='r')
+            except ValueError:                      # object columns (text ids) cannot be memory-mapped
+                cols[c] = np.load(f, allow_pickle=True)
+    k = 0
+    while os.path.exists(os.path.join(directory, f'pairs_{k}.npy')):
+        bands.append(np.load(os.path.join(directory, f'pairs_{k}.npy'), mmap_mode='r'))
+        k += 1
+    return cols, bands
+
+
+_COLS = None
 _PAIRS = None
 _USE_GPU = False
 
 
-def _init(det, pairs=None, devq=None, use_gpu=False):
-    """Pool worker setup: shared detections and tracklets; with `devq`, take one GPU id from it and use it."""
-    global _DET, _PAIRS, _USE_GPU
-    _DET, _PAIRS, _USE_GPU = det, pairs, use_gpu
+def _init(shared_dir, devq=None, use_gpu=False):
+    """Pool worker setup: memory-mapped detections and tracklets; with `devq`, take one GPU id and use it."""
+    global _COLS, _PAIRS, _USE_GPU
+    _COLS, _PAIRS = load_shared(shared_dir)
+    _USE_GPU = use_gpu
     if devq is not None:
         from .backend import use_device
         use_device(devq.get())
 
 
 def _run_window(args):
+    """One window in a worker: copy only its detections and tracklets out of the shared arrays."""
     start, window_nights, hyps, chi2_iters, chi2_max, kw = args
-    return link_window(_DET, start, window_nights, hyps, Backend(_USE_GPU), chi2_iters, chi2_max,
-                       tracklets=_PAIRS, **kw)
+    night = np.asarray(_COLS['night'])
+    rows = np.flatnonzero((night >= start) & (night < start + window_nights))
+    sub = pd.DataFrame({c: np.asarray(a[rows]) for c, a in _COLS.items()})
+    bands = [window_tracklets(pb, rows) for pb in _PAIRS]
+    return link_window(sub, start, window_nights, hyps, Backend(_USE_GPU), chi2_iters, chi2_max,
+                       tracklets=bands, **kw)
 
 
 def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_iters=100, chi2_max=None,
@@ -322,14 +364,19 @@ def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_i
         else:
             nproc, devq, what = workers, None, f'{workers} processes'
         print(f'windows spread over {what}', flush=True)
-        with ctx.Pool(nproc, initializer=_init, initargs=(detections, pairs, devq, multi_gpu)) as pool:
-            results = []
-            for n, r in enumerate(pool.imap(_run_window, jobs)):
-                results.append(r)
-                nlink += len(r)
-                bar.update(n + 1, f'{nlink} linkages so far ({what})')
-                if verbose:
-                    bar.write(f'window {n + 1}/{len(starts)}: {len(r)} linkages, {time.time() - t0:.0f}s')
+        import shutil
+        shared = share_arrays(detections, pairs)
+        try:
+            with ctx.Pool(nproc, initializer=_init, initargs=(shared, devq, multi_gpu)) as pool:
+                results = []
+                for n, r in enumerate(pool.imap(_run_window, jobs)):
+                    results.append(r)
+                    nlink += len(r)
+                    bar.update(n + 1, f'{nlink} linkages so far ({what})')
+                    if verbose:
+                        bar.write(f'window {n + 1}/{len(starts)}: {len(r)} linkages, {time.time() - t0:.0f}s')
+        finally:
+            shutil.rmtree(shared, ignore_errors=True)
     bar.close()
     if merge == 'union':
         df = merge_windows(results, 'subset', merge_chi2)

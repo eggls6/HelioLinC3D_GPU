@@ -55,12 +55,16 @@ def read_result(path, id_dtype=None):
 _W = {}
 
 
-def _init(path, kw, bands, devq=None, use_gpu=False):
-    """Pool worker: detections, linker options and rate bands; with `devq`, one GPU taken from the queue."""
+def _init(shared_dir, kw, devq=None, use_gpu=False):
+    """Pool worker: memory-mapped detections and rate-band tracklets (`rolling.share_arrays`) and linker options;
+    with `devq`, one GPU taken from the queue."""
+    from .rolling import load_shared
     if devq is not None:
         from .backend import use_device
         use_device(devq.get())
-    _W.update(det=read_table(path), kw=kw, bands=bands, B=Backend(use_gpu), L=None, band=None)
+    cols, bands = load_shared(shared_dir)
+    det = pd.DataFrame({c: np.asarray(a) for c, a in cols.items()})
+    _W.update(det=det, kw=kw, bands=bands, B=Backend(use_gpu), L=None, band=None)
 
 
 def _work(job):
@@ -68,7 +72,7 @@ def _work(job):
     b, hyps = job
     if _W['band'] != b:
         _W['L'] = None
-        _W['L'] = HelioLinC(_W['det'], backend=_W['B'], tracklets=_W['bands'][b], **_W['kw'])
+        _W['L'] = HelioLinC(_W['det'], backend=_W['B'], tracklets=np.asarray(_W['bands'][b]), **_W['kw'])
         _W['band'] = b
     with np.errstate(all='ignore'):
         return [_W['L'].link_hypothesis(*h) for h in hyps]
@@ -186,10 +190,9 @@ def cmd_link(a):
     else:
         from multiprocessing import get_context
         ctx = get_context('spawn')
-        path, tmp = a.detections, None
-        if not mask.all():
-            fd, tmp = tempfile.mkstemp(suffix='.pkl'); os.close(fd)
-            linked.to_pickle(tmp); path = tmp
+        import shutil
+        from .rolling import share_arrays
+        shared = share_arrays(linked, bands)
         if multi_gpu:
             nproc, devq = len(gpus), ctx.Queue()
             for g in gpus:
@@ -200,7 +203,7 @@ def cmd_link(a):
         size = max(1, len(hyps)//(4*nproc))
         jobs = [(b, hyps[k:k + size]) for b in range(len(bands)) for k in range(0, len(hyps), size)]
         try:
-            with ctx.Pool(nproc, initializer=_init, initargs=(path, kw, bands, devq, multi_gpu)) as pool:
+            with ctx.Pool(nproc, initializer=_init, initargs=(shared, kw, devq, multi_gpu)) as pool:
                 cands, done = [], 0
                 with Progress(nh, f'hypotheses ({what})', a.progress, interval=a.progress_interval,
                               unit='hypotheses') as bar:
@@ -209,8 +212,7 @@ def cmd_link(a):
                         done += len(hs)
                         bar.update(done)
         finally:
-            if tmp:
-                os.remove(tmp)
+            shutil.rmtree(shared, ignore_errors=True)
         L = HelioLinC(linked, backend=B, tracklets=np.zeros((0, 2), np.int64), **kw)
     t1 = time.time()
     cl = HelioLinC.merge(cands)
