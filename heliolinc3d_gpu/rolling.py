@@ -82,6 +82,11 @@ def _link_bands(sub, bands, offset, rows, start, window_nights, hypotheses, back
                 cands.append(L.link_hypothesis(float(r), float(rd)))
                 if callback is not None:
                     callback('hypotheses', b*len(hypotheses) + k + 1, nh, f'{tag}{L.ntracklets} tracklets')
+    return _finish(L, cands, start, window_nights, chi2_iters, chi2_max, callback)
+
+
+def _finish(L, cands, start, window_nights, chi2_iters, chi2_max, callback=None):
+    """Merge the candidate lists of a window (in hypothesis order), fit and rank them, cut at chi2_max."""
     cl = HelioLinC.merge(cands)
     cb = None
     if callback is not None:
@@ -313,10 +318,72 @@ def _run_window(args):
                        None, kw)
 
 
+_LC = {}
+
+
+def _window_sub(start, window_nights, kw):
+    """(detections of one window as a DataFrame, first row) from the shared arrays; (None, r0) if it cannot
+    give linkages."""
+    night = _COLS['night']
+    r0, r1 = (int(x) for x in np.searchsorted(night, [start, start + window_nights]))
+    if r1 <= r0:
+        return None, r0
+    sub = pd.DataFrame({c: np.array(a[r0:r1]) for c, a in _COLS.items()})
+    if sub.night.nunique() < kw.get('min_nights', 3):
+        return None, r0
+    return sub, r0
+
+
+def _run_hypotheses(args):
+    """Hypothesis chunk of one window and rate band in a worker -> one candidate list per hypothesis.
+    A worker keeps the linker of its last (window, band), so consecutive chunks of it do not rebuild it."""
+    start, window_nights, band, hyps, kw = args
+    key = (start, window_nights, band)
+    if _LC.get('key') != key:
+        _LC.clear()                                     # free the previous linker first
+        sub, r0 = _window_sub(start, window_nights, kw)
+        L = None
+        if sub is not None:
+            pb = _PAIRS.window(start, start + window_nights - 1)[band]
+            L = HelioLinC(sub, backend=Backend(_USE_GPU), **dict(kw, tracklets=pb, tracklet_offset=r0))
+        _LC.update(key=key, L=L)
+    L = _LC['L']
+    if L is None:
+        return []
+    with np.errstate(all='ignore'):
+        return [L.link_hypothesis(float(r), float(rd)) for r, rd in hyps]
+
+
+def _run_finish(args):
+    """Merge, fit and rank the candidates of one window in a worker."""
+    start, window_nights, cands, chi2_iters, chi2_max, kw = args
+    sub, _ = _window_sub(start, window_nights, kw)
+    if sub is None or not cands:
+        return pd.DataFrame()
+    L = HelioLinC(sub, backend=Backend(_USE_GPU), **dict(kw, tracklets=np.zeros((0, 2), np.int64),
+                                                          tracklet_offset=0))
+    return _finish(L, cands, start, window_nights, chi2_iters, chi2_max)
+
+
+def hypothesis_chunks(n_windows, n_bands, n_hyps, workers, split='auto'):
+    """Number of chunks the hypotheses of every window (and rate band) are cut into for `workers` processes.
+
+    'auto': 1 (whole windows, one per job) when there are at least 4 jobs per worker anyway, otherwise as many
+    chunks as give about 4 jobs per worker. An integer gives that number of chunks (1: never split).
+    Capped at `n_hyps`.
+    """
+    if split == 'auto':
+        jobs = max(1, n_windows*n_bands)
+        k = 1 if jobs >= 4*workers else -(-4*workers//jobs)
+    else:
+        k = int(split)
+    return max(1, min(int(k), n_hyps))
+
+
 def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_iters=100, chi2_max=None,
             merge='union', merge_chi2=10.0, backend=None, workers=1, verbose=False, progress=None,
             progress_interval=30.0, tracklet_workers=0, rate_bands=1, rate_edges=None, rate_overlap=0.5,
-            gpus=None, **linker_kw):
+            gpus=None, hyp_split='auto', **linker_kw):
     """Link a long data set in rolling windows.
 
     Every window spans `window_nights` consecutive `night` labels and is shifted by `step_nights`.
@@ -334,7 +401,8 @@ def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_i
             into a single refitted arc. 'subset', 'exact' or 'none': see `merge_windows`.
         merge_chi2: quality threshold for subset removal.
         backend: `Backend`; on a GPU, windows run one after another.
-        workers: CPU processes; windows are distributed over them.
+        workers: CPU processes; windows are distributed over them, and when there are fewer windows than
+            about 4 per worker, the hypotheses of every window are split over them too (`hyp_split`).
         verbose: print one line per window.
         progress: progress display with ETA on stderr: 'auto', 'bar', 'log' or None/'off'. Counts windows; in a
             single process it also follows the hypotheses and the fit inside the current window.
@@ -346,6 +414,10 @@ def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_i
         rate_edges: explicit band edges [deg/day], instead of `rate_bands`.
         rate_overlap: fractional overlap of neighbouring bands (default 0.5).
         gpus: list of CUDA device ids; with more than one, windows are spread over them, one process per GPU.
+        hyp_split: CPU processes only: 'auto' or the number of chunks the hypotheses of every window are cut
+            into (see `hypothesis_chunks`; 1 never splits). The chunks run on any worker; the candidates of a
+            window are then merged in hypothesis order and fitted in one job, so the result is the same as
+            without splitting.
         **linker_kw: passed to `HelioLinC` (cr, light_time, cross_station, ...).
 
     Returns:
@@ -365,13 +437,13 @@ def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_i
                             progress, progress_interval)
     try:
         return _rolling(detections, pairs, starts, hyps, window_nights, chi2_iters, chi2_max, merge, merge_chi2, B,
-                        workers, verbose, progress, progress_interval, gpus, t0, linker_kw)
+                        workers, verbose, progress, progress_interval, gpus, t0, linker_kw, hyp_split)
     finally:
         shutil.rmtree(pairs.directory, ignore_errors=True)
 
 
 def _rolling(detections, pairs, starts, hyps, window_nights, chi2_iters, chi2_max, merge, merge_chi2, B, workers,
-             verbose, progress, progress_interval, gpus, t0, linker_kw):
+             verbose, progress, progress_interval, gpus, t0, linker_kw, hyp_split='auto'):
     multi_gpu = B.gpu and gpus is not None and len(gpus) > 1
     if B.gpu:
         from .linker import auto_batch_pairs
@@ -397,6 +469,9 @@ def _rolling(detections, pairs, starts, hyps, window_nights, chi2_iters, chi2_ma
             bar.update(n + 1, f'{head} done; {nlink} linkages so far', force=bar.mode == 'bar')
             if verbose:
                 bar.write(f'{head}: {len(results[-1])} linkages, {time.time() - t0:.0f}s')
+    elif not multi_gpu and hypothesis_chunks(len(starts), len(pairs.bands), len(hyps), workers, hyp_split) > 1:
+        results = _rolling_split(detections, pairs, starts, hyps, window_nights, chi2_iters, chi2_max, workers,
+                                 verbose, bar, t0, linker_kw, hyp_split)
     else:
         from multiprocessing import get_context
         ctx = get_context('spawn')
@@ -422,3 +497,49 @@ def _rolling(detections, pairs, starts, hyps, window_nights, chi2_iters, chi2_ma
         df = merge_windows(results, 'subset', merge_chi2)
         return union_refit(detections, df, merge_chi2, chi2_iters, B, progress, progress_interval)
     return merge_windows(results, merge, merge_chi2)
+
+
+def _rolling_split(detections, pairs, starts, hyps, window_nights, chi2_iters, chi2_max, workers, verbose, bar, t0,
+                   linker_kw, hyp_split):
+    """CPU processes over hypothesis chunks of every window and band; each window is fitted as soon as all of its
+    chunks are in. Returns the per-window results in window order."""
+    from multiprocessing import get_context
+    nb = len(pairs.bands)
+    k = hypothesis_chunks(len(starts), nb, len(hyps), workers, hyp_split)
+    size = -(-len(hyps)//k)
+    chunks = [hyps[i:i + size] for i in range(0, len(hyps), size)]
+    jobs = [(w, b, c) for w in range(len(starts)) for b in range(nb) for c in range(len(chunks))]
+    per_window = nb*len(chunks)
+    print(f'windows x hypotheses spread over {workers} processes: {len(starts)} windows'
+          + (f' x {nb} rate bands' if nb > 1 else '') + f' x {len(chunks)} hypothesis chunks of <= {size}',
+          flush=True)
+    shared = share_arrays(detections, (), pairs.directory)
+    ctx = get_context('spawn')
+    got = [{} for _ in starts]
+    fits = {}
+    nlink = 0
+    with ctx.Pool(workers, initializer=_init, initargs=(shared, None, False)) as pool:
+        args = [(starts[w], window_nights, b, chunks[c], linker_kw) for w, b, c in jobs]
+        for n, (j, cands) in enumerate(pool.imap_unordered(_indexed_hypotheses, list(enumerate(args)))):
+            w, b, c = jobs[j]
+            got[w][(b, c)] = cands
+            if len(got[w]) == per_window:                    # all chunks in: fit this window on a free worker
+                cl = [x for key in sorted(got[w]) for x in got[w][key]]
+                got[w] = None
+                fits[w] = pool.apply_async(_run_finish, ((starts[w], window_nights, cl, chi2_iters, chi2_max,
+                                                          linker_kw),))
+            bar.update(len(starts)*(n + 1)/len(jobs)*0.9,
+                       f'{n + 1}/{len(jobs)} hypothesis chunks, {len(fits)} windows fitting or fitted')
+        results = []
+        for w in range(len(starts)):
+            results.append(fits[w].get())
+            nlink += len(results[-1])
+            bar.update(0.9*len(starts) + 0.1*(w + 1), f'{w + 1}/{len(starts)} windows fitted; {nlink} linkages so far')
+            if verbose:
+                bar.write(f'window {w + 1}/{len(starts)}: {len(results[-1])} linkages, {time.time() - t0:.0f}s')
+    return results
+
+
+def _indexed_hypotheses(arg):
+    j, a = arg
+    return j, _run_hypotheses(a)

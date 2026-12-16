@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.3 (2026-12)
+
+- **Hypotheses of a window split over CPU processes.** With rolling windows, `--workers N` used to give every
+  process whole windows, so a run could use at most as many processes as there are windows (for example 3 for
+  DP2's 26 nights in 14-night windows with step 7). Now, when there are fewer than about 4 windows (times rate
+  bands) per process, the hypotheses of every window are cut into chunks that run on any free process. When all
+  chunks of a window are in, its candidates are merged in hypothesis order and fitted in one job on a free process,
+  so the linkages are the same as without splitting (new test `tests/test_hyp_split.py`). This adds no filters
+  and does not need rate bands. New option `link --hyp-split auto|N` (`rolling(..., hyp_split=)`): `auto` (default)
+  splits only when needed, `N` sets the chunks per window, `1` turns splitting off. GPU runs are unchanged.
+
 ## 0.3.2 (2026-12)
 
 - New logo and favicon (`docs/assets/logo.svg`, `docs/assets/favicon.svg`) that show massively parallel hypothesis

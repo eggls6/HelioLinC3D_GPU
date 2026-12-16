@@ -42,6 +42,18 @@ The χ² fit then runs once, in the main process.
 heliolinc3d-gpu link det.parquet -o links.parquet --workers 16 --chi2-max 100
 ```
 
+With rolling windows (`--window-nights`), whole windows go to the processes. When there are fewer than about four
+windows per process (for example 26 nights in 14-night windows with step 7 on 100 cores), the hypotheses of every
+window are also cut into chunks that run on any free process (`--hyp-split auto`, the default). When all chunks of a
+window are done, its candidates are merged in hypothesis order and fitted in one job, so the linkages are the same
+as without splitting. This needs no rate bands or other filters. `--hyp-split N` sets the number of chunks per window,
+and `--hyp-split 1` turns splitting off. The cost is that every chunk sends its candidates back to the main process
+and the fit job receives them again.
+
+```bash
+heliolinc3d-gpu link dp2.parquet -o dp2_links.parquet --window-nights 14 --step-nights 7 --workers 100 --device cpu
+```
+
 ## Following a long run
 
 `link` shows its progress with an estimated time to finish on stderr, so stdout and the result file are not
@@ -63,7 +75,7 @@ The stages are:
 | --- | --- | --- |
 | `hypotheses` | hypotheses of one window | with `--workers N`, finished hypotheses from all processes |
 | `chi2 fit` | fit iterations | the ETA is an upper bound: clusters leave as they converge, and the fit stops when none is left ("still improving") |
-| `windows` | rolling windows | in one process (always on a GPU) it also counts hypotheses and fit iterations inside the current window, so the fraction moves within a window; with `--workers N` it counts finished windows |
+| `windows` | rolling windows | in one process (always on a GPU) it also counts hypotheses and fit iterations inside the current window, so the fraction moves within a window; with `--workers N` it counts finished windows, or finished hypothesis chunks and fits when windows are split |
 | `union refit` | fit iterations | joining overlapping arcs after the windows |
 
 `--progress bar|log|off` forces a style, and `--progress-interval S` sets the seconds between lines in log mode.

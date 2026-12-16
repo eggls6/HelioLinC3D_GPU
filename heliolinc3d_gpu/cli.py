@@ -161,7 +161,8 @@ def cmd_link(a):
                      backend=B, workers=a.workers, verbose=a.verbose, progress=a.progress,
                      progress_interval=a.progress_interval, tracklet_workers=a.tracklet_workers,
                      rate_bands=a.rate_bands, rate_edges=a.rate_edges, rate_overlap=a.rate_overlap,
-                     gpus=parse_gpus(a.gpus) if B.gpu else None, **kw)
+                     gpus=parse_gpus(a.gpus) if B.gpu else None,
+                     hyp_split=a.hyp_split if a.hyp_split == 'auto' else int(a.hyp_split), **kw)
         df = _postprocess(df, det, mask, a, B)
         write_result(df, a.output)
         print(f'wrote {len(df)} linkages to {a.output} (total {time.time() - t0:.0f}s)')
@@ -472,7 +473,13 @@ def build_parser():
     g.add_argument('--merge-chi2', type=float, default=10.0, help='merging only among linkages below this chi2_red; joined arcs must also fit below it')
     g = l.add_argument_group('execution')
     g.add_argument('--device', choices=('auto', 'gpu', 'cpu'), default='auto', help='array backend')
-    g.add_argument('--workers', type=int, default=1, help='CPU processes: over hypotheses, or over windows when rolling (ignored on GPU)')
+    g.add_argument('--workers', type=int, default=1, help='CPU processes: over hypotheses, or over windows when rolling '
+                   '(and over the hypotheses of each window when there are fewer than ~4 windows per process; '
+                   'see --hyp-split); ignored on GPU')
+    g.add_argument('--hyp-split', default='auto', metavar='auto|N',
+                   help='rolling windows on CPU processes: cut the hypotheses of every window into N chunks that run '
+                        'on any process (1: whole windows only). auto: split only when there are fewer than ~4 '
+                        'windows per process. Same linkages either way')
     g.add_argument('--gpus', default=None,
                    help="GPUs to use, one process each: 'all' or ids like 0,1,2 (windows, or without windows "
                         "hypotheses, are spread over them); default: the current GPU only")

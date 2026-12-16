@@ -99,7 +99,7 @@ usage: heliolinc3d-gpu link [-h] [-o OUTPUT] [--r-min R_MIN] [--r-max R_MAX] [--
                             [--chi2-max-3night CHI2_MAX_3NIGHT] [--min-motion ARCSEC_PER_H]
                             [--min-motion-nsigma MIN_MOTION_NSIGMA] [--keep-overlaps] [--window-nights WINDOW_NIGHTS]
                             [--step-nights STEP_NIGHTS] [--merge {union,subset,exact,none}] [--merge-chi2 MERGE_CHI2]
-                            [--device {auto,gpu,cpu}] [--workers WORKERS] [--gpus GPUS] [-v]
+                            [--device {auto,gpu,cpu}] [--workers WORKERS] [--hyp-split auto|N] [--gpus GPUS] [-v]
                             [--progress {auto,bar,log,off}] [--progress-interval PROGRESS_INTERVAL]
                             detections
 
@@ -202,7 +202,12 @@ rolling windows:
 execution:
   --device {auto,gpu,cpu}
                         array backend (default: auto)
-  --workers WORKERS     CPU processes: over hypotheses, or over windows when rolling (ignored on GPU) (default: 1)
+  --workers WORKERS     CPU processes: over hypotheses, or over windows when rolling (and over the hypotheses of each
+                        window when there are fewer than ~4 windows per process; see --hyp-split); ignored on GPU
+                        (default: 1)
+  --hyp-split auto|N    rolling windows on CPU processes: cut the hypotheses of every window into N chunks that run on
+                        any process (1: whole windows only). auto: split only when there are fewer than ~4 windows per
+                        process. Same linkages either way (default: auto)
   --gpus GPUS           GPUs to use, one process each: 'all' or ids like 0,1,2 (windows, or without windows
                         hypotheses, are spread over them); default: the current GPU only
   -v, --verbose         extra per-window and per-hypothesis lines
