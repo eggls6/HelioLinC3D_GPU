@@ -1,33 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="HelioLinC3D_GPU logo">
   <defs>
     <radialGradient id="sun" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#fff6c8"/>
-      <stop offset="55%" stop-color="#ffc23a"/>
-      <stop offset="100%" stop-color="#f07b1a"/>
+      <stop offset="0%" stop-color="#fff4cf"/><stop offset="60%" stop-color="#ffb238"/><stop offset="100%" stop-color="#f07b1a"/>
     </radialGradient>
-    <linearGradient id="arc" x1="0" y1="1" x2="1" y2="0">
-      <stop offset="0%" stop-color="#5ce1e6"/>
-      <stop offset="100%" stop-color="#b388ff"/>
+    <linearGradient id="orb" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#7fe3e8"/><stop offset="100%" stop-color="#ffffff"/>
     </linearGradient>
   </defs>
-  <rect x="0" y="0" width="128" height="128" rx="28" fill="#1b1f3b"/>
-  <!-- heliocentric hypothesis spheres -->
-  <circle cx="64" cy="64" r="56" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="2.5" stroke-dasharray="5 6"/>
-  <circle cx="64" cy="64" r="38" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="2.5" stroke-dasharray="4 5"/>
-  <!-- Sun -->
-  <circle cx="64" cy="64" r="15" fill="url(#sun)"/>
-  <!-- linked orbit arc through detections -->
-  <path d="M 16 92 Q 40 22 108 30" fill="none" stroke="url(#arc)" stroke-width="5" stroke-linecap="round"/>
-  <!-- detections (tracklet pairs) -->
-  <g fill="#ffffff" stroke="#1b1f3b" stroke-width="1.5">
-    <circle cx="22" cy="78" r="5.5"/>
-    <circle cx="44" cy="45" r="5.5"/>
-    <circle cx="74" cy="31" r="5.5"/>
-    <circle cx="104" cy="30" r="5.5"/>
-  </g>
-  <!-- GPU grid hint -->
-  <g fill="#5ce1e6" opacity="0.9">
-    <rect x="92" y="94" width="7" height="7" rx="1.5"/><rect x="102" y="94" width="7" height="7" rx="1.5"/>
-    <rect x="92" y="104" width="7" height="7" rx="1.5"/><rect x="102" y="104" width="7" height="7" rx="1.5"/>
+  <rect width="128" height="128" rx="28" fill="#0b2240"/>
+  <path d="M58.53 48.96A16.00 16.00 0 1 0 76.26 53.72" fill="none" stroke="#14a3b0" stroke-opacity="0.35" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M47.36 46.15A24.40 24.40 0 1 0 75.08 42.26" fill="none" stroke="#14a3b0" stroke-opacity="0.46" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M34.04 50.66A32.80 32.80 0 1 0 66.29 31.28" fill="none" stroke="#14a3b0" stroke-opacity="0.57" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M22.81 63.28A41.20 41.20 0 1 0 50.59 25.04" fill="none" stroke="#14a3b0" stroke-opacity="0.68" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M18.01 82.58A49.60 49.60 0 1 0 30.81 27.14" fill="none" stroke="#14a3b0" stroke-opacity="0.79" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M22.99 105.01A58.00 58.00 0 1 0 11.43 39.49" fill="none" stroke="#14a3b0" stroke-opacity="0.90" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="64.0" cy="64.0" r="10" fill="url(#sun)"/>
+  <path d="M100.33 33.51 L99.03 32.46 L97.69 31.47 L96.33 30.52 L94.94 29.64 L93.53 28.80 L92.11 28.02 L90.66 27.30 L89.21 26.63 L87.74 26.02 L86.25 25.45 L84.77 24.95 L83.27 24.49 L81.77 24.09 L80.27 23.74 L78.76 23.44 L77.26 23.20 L75.76 23.00 L74.26 22.85 L72.77 22.76 L71.28 22.71 L69.80 22.71 L68.34 22.75 L66.88 22.85 L65.43 22.98 L64.00 23.17 L62.58 23.39 L61.18 23.66 L59.79 23.97 L58.42 24.32 L57.07 24.71 L55.74 25.14 L54.43 25.61 L53.14 26.12 L51.87 26.66 L50.62 27.24 L49.40 27.86 L48.20 28.51 L47.02 29.19 L45.87 29.90 L44.75 30.65 L43.65 31.43 L42.58 32.24 L41.53 33.08 L40.52 33.94 L39.53 34.84 L38.57 35.76 L37.64 36.71 L36.74 37.68 L35.87 38.68 L35.04 39.70 L34.23 40.74 L33.46 41.81 L32.72 42.90 L32.01 44.01 L31.33 45.14 L30.69 46.29 L30.08 47.46 L29.51 48.65 L28.97 49.85 L28.47 51.07 L28.01 52.30 L27.58 53.56 L27.18 54.82 L26.83 56.10 L26.51 57.39 L26.23 58.69 L25.99 60.00 L25.78 61.33 L25.62 62.66 L25.49 64.00 L25.41 65.35 L25.36 66.70 L25.36 68.06 L25.40 69.43 L25.48 70.79 L25.60 72.16 L25.76 73.53 L25.97 74.90 L26.22 76.28 L26.51 77.64" fill="none" stroke="url(#orb)" stroke-width="6" stroke-linecap="round"/>
+  <g fill="#ffffff" stroke="#0b2240" stroke-width="1.6">
+    <circle cx="92.11" cy="28.02" r="6"/>
+    <circle cx="44.75" cy="30.65" r="6"/>
+    <circle cx="25.40" cy="69.43" r="6"/>
   </g>
 </svg>

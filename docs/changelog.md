@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.2 (2026-12)
+
+- New logo and favicon (`docs/assets/logo.svg`, `docs/assets/favicon.svg`) that show massively parallel hypothesis
+  testing: many concentric partial shells around the Sun, one per heliocentric distance hypothesis, with the linked
+  orbit and its detections on top. The favicon is a simplified version (fewer, thicker shells) that stays legible
+  at 16 px. Flat navy and teal style.
+
 ## 0.3.1 (2026-12)
 
 - Fixed the CI test failures of 0.3.0:
