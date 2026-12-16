@@ -15,6 +15,22 @@ from . import chi2 as chi2mod
 from .progress import Progress, resolve_mode
 
 
+#: device memory per tracklet in one batch of a hypothesis [bytes]: pair arrays, the gathered detection
+#: vectors, projections and propagation temporaries (about 1-1.7 kB measured with NumPy; with a margin)
+BYTES_PER_PAIR = 2000
+
+
+def auto_batch_pairs(backend, fraction=0.5, cpu_default=10_000_000):
+    """Tracklets per batch: `fraction` of the free GPU memory at `BYTES_PER_PAIR`; `cpu_default` on the CPU."""
+    try:
+        free = backend.free_bytes()
+    except Exception:          # stand-in backends without a CUDA runtime
+        free = None
+    if free is None:
+        return cpu_default
+    return max(1_000_000, int(fraction*free/BYTES_PER_PAIR))
+
+
 class HelioLinC:
     """HelioLinC linker for heliocentric (r, rdot) hypotheses.
 
@@ -47,12 +63,18 @@ class HelioLinC:
         tracklets: precomputed (m, 2) pairs of positional indices into `detections` (e.g. from
             `tracklets.window_tracklets`); built here with `make_tracklets` if None.
         tracklet_workers: processes over nights for `make_tracklets` (0: all CPUs).
+        batch_pairs: tracklets processed per batch in each hypothesis; 'auto' (default) sizes batches to half
+            of the free GPU memory at about 2 kB per tracklet (10 million on the CPU); None or 0: all at once.
+            With more tracklets than one batch, the pairs stay in host memory and go to the device batch by
+            batch, so device memory for the per-hypothesis arrays is bounded by the batch, not by the number of
+            tracklets. Results do not depend on it.
     """
 
     def __init__(self, detections, backend=None, cr=0.002, min_samples=3, min_nights=3, tscale=None,
                  rho_scaled_radius=True, light_time=True, sc_iter=2, roots=(1, -1),
                  mean_state_var_limit=None, trim=0.25, tracklet_kw=None, cross_station=False,
-                 max_baseline=0.0, tref=None, split_levels=3, tracklets=None, tracklet_workers=1):
+                 max_baseline=0.0, tref=None, split_levels=3, tracklets=None, tracklet_workers=1,
+                 batch_pairs='auto'):
         self.B = backend or Backend()
         xp = self.xp = self.B.xp
         d = detections.reset_index(drop=True)
@@ -85,15 +107,26 @@ class HelioLinC:
         # device arrays
         self.u, self.o, self.t = xp.asarray(u), xp.asarray(o), xp.asarray(t)
         self.sig = xp.asarray(np.radians(sig/3600))
-        self.pi, self.pj = xp.asarray(p[:, 0]), xp.asarray(p[:, 1])
-        self.pdt = self.t[self.pj] - self.t[self.pi]
-        self.chord = xp.sqrt(xp.sum((self.u[self.pj] - self.u[self.pi])**2, axis=1))
-        self.base = xp.sqrt(xp.sum((self.o[self.pj] - self.o[self.pi])**2, axis=1))
         self.p_host = p
+        if batch_pairs == 'auto':
+            batch_pairs = auto_batch_pairs(self.B)
+        self.batch = int(batch_pairs) if batch_pairs and batch_pairs < len(p) else max(len(p), 1)
+        self.nbatches = -(-len(p)//self.batch) if len(p) else 0
+        self._dev = self._pair_batch(0, len(p)) if self.nbatches == 1 else None   # one batch: keep on device
         self.stats = dict(arrows_eval=0, arrows_adm=0, t_hyp=0.0, splits=0)
 
     # ---------------------------------------------------------------------------------------------
+    def _pair_batch(self, s, e):
+        """Device arrays of tracklets s..e-1: first and second detection, time gap, chord, observer baseline."""
+        xp = self.xp
+        pi, pj = xp.asarray(self.p_host[s:e, 0]), xp.asarray(self.p_host[s:e, 1])
+        pdt = self.t[pj] - self.t[pi]
+        chord = xp.sqrt(xp.sum((self.u[pj] - self.u[pi])**2, axis=1))
+        base = xp.sqrt(xp.sum((self.o[pj] - self.o[pi])**2, axis=1))
+        return pi, pj, pdt, chord, base
+
     def _arrows(self, r0, rdot0, root):
+        """Admissible arrows of one hypothesis and root, propagated to tref, over all tracklet batches."""
         xp = self.xp
         u, o, t, tref = self.u, self.o, self.t, self.tref
         GMr = (GM*r0)**0.5                                          # circular angular momentum
@@ -105,11 +138,31 @@ class HelioLinC:
         # exact, hypothesis-specific superset cut on the one-time tracklets (pair-once banding)
         rho_min = 0.9*float(xp.nanmin(rho)); r_min = 0.9*float(xp.nanmin(rr))
         vesc = (2*GM/max(r_min, 0.05))**0.5
-        sel = xp.nonzero(self.chord*rho_min <= vesc*self.pdt + self.base)[0]
-        self.stats['arrows_eval'] += int(sel.size)
-        if sel.size < self.min_samples:
+        parts = []
+        for b in range(self.nbatches):
+            s = b*self.batch
+            pi, pj, pdt, chord, base = self._dev if self._dev is not None else self._pair_batch(s, s + self.batch)
+            sel = xp.nonzero(chord*rho_min <= vesc*pdt + base)[0]
+            self.stats['arrows_eval'] += int(sel.size)
+            if sel.size == 0:
+                continue
+            a = self._arrow_batch(pi[sel], pj[sel], rr, rd, r0, rdot0, GMr, root)
+            if a is not None:
+                k, xpp, vpp, rk = a
+                parts.append((sel[k] + s, xpp, vpp, rk))
+        n = sum(int(q[0].size) for q in parts)
+        self.stats['arrows_adm'] += n
+        if n < self.min_samples:
             return None
-        i, j = self.pi[sel], self.pj[sel]
+        if len(parts) == 1:
+            return parts[0]
+        return tuple(xp.concatenate([q[c] for q in parts]) for c in range(4))
+
+    def _arrow_batch(self, i, j, rr, rd, r0, rdot0, GMr, root):
+        """Arrows of the tracklets (i, j): indices into the batch of the admissible ones, their state at tref and
+        the topocentric range of the first detection."""
+        xp = self.xp
+        u, o, t, tref = self.u, self.o, self.t, self.tref
         ui, oi, ti, uj, oj, tj = u[i], o[i], t[i], u[j], o[j], t[j]
         lt = self.light_time
         # iteration 0: circular h, radial states taken from the per-detection solution
@@ -131,17 +184,15 @@ class HelioLinC:
         ok = xp.isfinite(rP) & xp.isfinite(v).all(axis=1)
         ok &= xp.sum(v*v, axis=1) < 2*GM/xp.where(ok, rP, 1.0)        # admissible: heliocentric bound
         k = xp.nonzero(ok)[0]
-        if k.size < self.min_samples:
-            self.stats['arrows_adm'] += int(k.size)
+        if k.size == 0:
             return None
         xpp, vpp, okp = propagate(xp, Pi[k], v[k], tref - tei[k], return_ok=True)
         if not bool(okp.all()):                                 # non-converged propagation (NaN): drop
-            j = xp.nonzero(okp)[0]
-            k, xpp, vpp = k[j], xpp[j], vpp[j]
-        self.stats['arrows_adm'] += int(k.size)
-        if k.size < self.min_samples:
+            g = xp.nonzero(okp)[0]
+            k, xpp, vpp = k[g], xpp[g], vpp[g]
+        if k.size == 0:
             return None
-        return sel[k], xpp, vpp, rhoi[k]
+        return k, xpp, vpp, rhoi[k]
 
     def _conflicted(self, lab_h, sel_h):
         """Cluster labels that hold two different detections taken in the same exposure."""

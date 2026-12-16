@@ -47,8 +47,15 @@ clusters.
 
 - **FP64.** Everything runs in double precision. Data-centre GPUs (A100, H100) have full FP64 throughput.
   Consumer GPUs run FP64 at 1/32 to 1/64 of FP32, so expect much smaller gains there.
-- **Memory.** Neighbour search is done in chunks of 2 million candidate pairs. One hypothesis of an LSST-sized
-  window needs a few GB.
+- **Memory.** Each hypothesis works through the tracklets in batches (`link --batch-pairs`, default `auto`):
+  half of the free GPU memory, as CuPy reports it, at about 2 kB per tracklet, so a 40 GB card takes batches of
+  roughly 10 million. With more tracklets than one batch, the pairs stay in host memory and go to the GPU batch
+  by batch; the results do not depend on the batch size. The `link` output names the GPU and the batch size.
+  What still has to fit at once is the admissible arrows of one hypothesis (about 100 bytes each, for clustering)
+  and the detections of a window. Neighbour search in clustering is done in chunks of 2 million candidate pairs.
+
+  Check the GPU CuPy sees with
+  `python -c "import cupy as cp; d=cp.cuda.Device(); print(d.id, cp.cuda.runtime.getDeviceProperties(d.id)['name'], cp.cuda.runtime.memGetInfo())"`.
 - **Speed.** Small arrays make the GPU slow, not fast: every CuPy call costs about 10–30 µs of launch overhead,
   and every `int()`, `bool()`, `nonzero` or boolean mask waits for the device. See below.
 

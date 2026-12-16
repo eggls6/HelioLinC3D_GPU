@@ -248,6 +248,12 @@ def rolling(detections, window_nights=14, step_nights=1, hypotheses=None, chi2_i
                                 callback=lambda k, n: tb.update(k, f'{k}/{n} nights'))
     print(f'tracklets: {len(pairs)} from {len(detections)} detections in {nn} nights '
           f'({time.time() - t0:.0f}s, {nw} processes); reused by every window', flush=True)
+    if B.gpu:
+        from .linker import auto_batch_pairs
+        bp = linker_kw.get('batch_pairs', 'auto')
+        bp = auto_batch_pairs(B) if bp == 'auto' else bp
+        if bp:
+            print(f'GPU batches of at most {bp:,} tracklets per hypothesis', flush=True)
     jobs = [(s, window_nights, hyps, chi2_iters, chi2_max, linker_kw) for s in starts]
     bar = Progress(len(starts), 'windows', progress, interval=progress_interval, unit='windows')
     nlink = 0

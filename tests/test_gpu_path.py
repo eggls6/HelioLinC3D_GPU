@@ -103,6 +103,14 @@ def test_linker_on_gpu_path_matches_cpu(monkeypatch, survey):
     assert _key(res) == _key(ref)
 
 
+def test_batched_pairs_on_gpu_path(monkeypatch, survey):
+    hyps = hypothesis_grid(1.0, 3.6, 6, 0.01, 3)
+    ref = HelioLinC(survey, backend=Backend(False), batch_pairs=0).run(hyps)
+    L = HelioLinC(survey, backend=make_backend(monkeypatch), batch_pairs=50)
+    assert L.nbatches > 2
+    assert _key(L.run(hyps)) == _key(ref)
+
+
 def test_rolling_on_gpu_path(monkeypatch, survey):
     from heliolinc3d_gpu.rolling import rolling
     hyps = hypothesis_grid(1.8, 3.6, 5, 0.006, 3)

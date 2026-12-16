@@ -1,6 +1,6 @@
 # Command line
 
-Installing the package provides the `heliolinc3d-gpu` command with twelve subcommands. The help text below is from version 0.2.23.
+Installing the package provides the `heliolinc3d-gpu` command with twelve subcommands. The help text below is from version 0.2.24.
 
 ## heliolinc3d-gpu simulate
 
@@ -89,16 +89,16 @@ options:
 usage: heliolinc3d-gpu link [-h] [-o OUTPUT] [--r-min R_MIN] [--r-max R_MAX] [--n-r N_R] [--rdot-max RDOT_MAX]
                             [--n-rdot N_RDOT] [--roots {1,-1} [{1,-1} ...]] [--tref TREF] [--no-light-time]
                             [--sc-iter SC_ITER] [--dtmin DTMIN] [--dtmax DTMAX] [--ratemax-deg RATEMAX_DEG]
-                            [--ratemin-deg RATEMIN_DEG] [--tracklet-workers TRACKLET_WORKERS] [--thin-gap THIN_GAP]
-                            [--thin-repeats THIN_REPEATS] [--reattach-arcsec REATTACH_ARCSEC] [--cross-station]
-                            [--max-baseline MAX_BASELINE] [--rho-floor RHO_FLOOR] [--cr CR] [--fixed-radius]
-                            [--tscale TSCALE] [--min-samples MIN_SAMPLES] [--min-nights MIN_NIGHTS]
-                            [--split-levels SPLIT_LEVELS] [--trim TRIM] [--var-limit VAR_LIMIT]
-                            [--chi2-iters CHI2_ITERS] [--chi2-max CHI2_MAX] [--chi2-max-3night CHI2_MAX_3NIGHT]
-                            [--min-motion ARCSEC_PER_H] [--min-motion-nsigma MIN_MOTION_NSIGMA] [--keep-overlaps]
-                            [--window-nights WINDOW_NIGHTS] [--step-nights STEP_NIGHTS]
-                            [--merge {union,subset,exact,none}] [--merge-chi2 MERGE_CHI2] [--device {auto,gpu,cpu}]
-                            [--workers WORKERS] [-v] [--progress {auto,bar,log,off}]
+                            [--ratemin-deg RATEMIN_DEG] [--batch-pairs BATCH_PAIRS]
+                            [--tracklet-workers TRACKLET_WORKERS] [--thin-gap THIN_GAP] [--thin-repeats THIN_REPEATS]
+                            [--reattach-arcsec REATTACH_ARCSEC] [--cross-station] [--max-baseline MAX_BASELINE]
+                            [--rho-floor RHO_FLOOR] [--cr CR] [--fixed-radius] [--tscale TSCALE]
+                            [--min-samples MIN_SAMPLES] [--min-nights MIN_NIGHTS] [--split-levels SPLIT_LEVELS]
+                            [--trim TRIM] [--var-limit VAR_LIMIT] [--chi2-iters CHI2_ITERS] [--chi2-max CHI2_MAX]
+                            [--chi2-max-3night CHI2_MAX_3NIGHT] [--min-motion ARCSEC_PER_H]
+                            [--min-motion-nsigma MIN_MOTION_NSIGMA] [--keep-overlaps] [--window-nights WINDOW_NIGHTS]
+                            [--step-nights STEP_NIGHTS] [--merge {union,subset,exact,none}] [--merge-chi2 MERGE_CHI2]
+                            [--device {auto,gpu,cpu}] [--workers WORKERS] [-v] [--progress {auto,bar,log,off}]
                             [--progress-interval PROGRESS_INTERVAL]
                             detections
 
@@ -130,6 +130,9 @@ tracklets:
                         max rate [deg/day]; 3 if unset
   --ratemin-deg RATEMIN_DEG
                         min rate [deg/day]; 0.001 if unset
+  --batch-pairs BATCH_PAIRS
+                        tracklets per GPU batch in each hypothesis: auto = half of the free GPU memory (as CuPy
+                        reports it) at ~2 kB per tracklet; a number; or 0 for all at once (default: auto)
   --tracklet-workers TRACKLET_WORKERS
                         processes for building tracklets, one night per task (0: all CPUs); with --window-nights the
                         tracklets of every night are built once and reused by all windows

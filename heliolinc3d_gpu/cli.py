@@ -69,7 +69,8 @@ def _linker_kwargs(a):
     kw = dict(cr=a.cr, min_samples=a.min_samples, min_nights=a.min_nights, light_time=not a.no_light_time,
               sc_iter=a.sc_iter, roots=tuple(a.roots), mean_state_var_limit=a.var_limit, trim=a.trim,
               rho_scaled_radius=not a.fixed_radius, cross_station=a.cross_station, max_baseline=a.max_baseline,
-              tref=a.tref, tscale=a.tscale, split_levels=a.split_levels)
+              tref=a.tref, tscale=a.tscale, split_levels=a.split_levels,
+              batch_pairs='auto' if str(a.batch_pairs) == 'auto' else int(float(a.batch_pairs)))
     tk = {}
     for name in ('dtmin', 'dtmax', 'ratemax_deg', 'ratemin_deg', 'rho_floor'):
         v = getattr(a, name)
@@ -379,6 +380,9 @@ def build_parser():
     g.add_argument('--dtmax', type=float, help='max pair separation [day]; 2 h if unset')
     g.add_argument('--ratemax-deg', type=float, help='max rate [deg/day]; 3 if unset')
     g.add_argument('--ratemin-deg', type=float, help='min rate [deg/day]; 0.001 if unset')
+    g.add_argument('--batch-pairs', default='auto',
+                   help='tracklets per GPU batch in each hypothesis: auto = half of the free GPU memory (as CuPy '
+                        'reports it) at ~2 kB per tracklet; a number; or 0 for all at once')
     g.add_argument('--tracklet-workers', type=int, default=0,
                    help='processes for building tracklets, one night per task (0: all CPUs); with --window-nights '
                         'the tracklets of every night are built once and reused by all windows')

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.24 (2026-12)
+
+- **Tracklet batches on the GPU.** Each hypothesis processes the tracklets in batches (`link --batch-pairs`,
+  `HelioLinC(batch_pairs=)`). The default `auto` takes half of the free GPU memory reported by CuPy at about
+  2 kB per tracklet (about 10 million per batch on a 40 GB card; 10 million on the CPU). With more tracklets than
+  one batch, the pairs stay in host memory and go to the device batch by batch, so device memory no longer grows
+  with the number of tracklets of a window. Results are identical for any batch size (tests on the CPU and the
+  CuPy shim).
+- The backend reports the GPU through CuPy: `link` prints e.g. `Backend(cupy/GPU 0: <device name>, 40 GB)`
+  and, for rolling windows, the batch size. New `Backend.device_info()` and `Backend.free_bytes()`.
+- Tests in `tests/test_batches.py` and `tests/test_gpu_path.py`.
+
 ## 0.2.23 (2026-12)
 
 - **Faster tracklets for large surveys.** Pairs are now searched exposure pair by exposure pair, with the search

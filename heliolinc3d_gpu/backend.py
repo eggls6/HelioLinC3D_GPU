@@ -58,5 +58,30 @@ class Backend:
         """Copy an array to host memory as a NumPy array."""
         return _cp.asnumpy(a) if self.gpu else np.asarray(a)
 
+    def device_info(self):
+        """(name, free bytes, total bytes) of the current CUDA device through CuPy; None on the CPU."""
+        if not self.gpu:
+            return None
+        dev = _cp.cuda.Device()
+        props = _cp.cuda.runtime.getDeviceProperties(dev.id)
+        name = props['name']
+        name = name.decode() if isinstance(name, bytes) else str(name)
+        free, total = _cp.cuda.runtime.memGetInfo()
+        return name, int(free), int(total)
+
+    def free_bytes(self):
+        """Device memory still available to this process: free memory plus what CuPy's pool holds unused."""
+        if not self.gpu:
+            return None
+        free, _ = _cp.cuda.runtime.memGetInfo()
+        pool = _cp.get_default_memory_pool()
+        return int(free) + int(pool.free_bytes())
+
     def __repr__(self):
+        if self.gpu:
+            try:
+                name, _, total = self.device_info()
+                return f'Backend(cupy/GPU {_cp.cuda.Device().id}: {name}, {total/2**30:.0f} GB)'
+            except Exception:
+                pass
         return f'Backend({"cupy/GPU" if self.gpu else "numpy/CPU"})'
