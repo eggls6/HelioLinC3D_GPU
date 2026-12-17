@@ -78,3 +78,70 @@ def test_lowercase_csv(tmp_path):
     p.write_text(CSV.replace('diaSourceId', 'diasourceid').replace('midpointMjdTai', 'midpointmjdtai'))
     det = ppdb.convert_files([str(p)], str(tmp_path / 'out.csv'), verbose=False)
     assert det.obsId.tolist() == [171193965953417301, 171193965953417399]
+
+
+def _daily_files(tmp_path, nights=4, per_night=300, seed=1):
+    """Synthetic PPDB DiaSources, one parquet file per night, with a duplicate row across two files."""
+    rng = np.random.default_rng(seed)
+    d = tmp_path / 'dp2_dia'
+    d.mkdir()
+    frames = []
+    for k in range(nights):
+        n = per_night
+        df = pd.DataFrame({
+            'diaSourceId': 171193965953400000 + 1000*k + np.arange(n),
+            'visit': 2026111000000 + 100*k + rng.integers(0, 20, n),
+            'midpointMjdTai': 61355.05 + k + rng.uniform(0, 0.3, n),
+            'ra': rng.uniform(340, 342, n), 'raErr': rng.uniform(1e-6, 2e-5, n),
+            'dec': rng.uniform(-15, -13, n), 'decErr': rng.uniform(1e-6, 2e-5, n),
+            'isNegative': rng.random(n) < 0.2, 'isDipole': rng.random(n) < 0.1,
+            'centroid_flag': rng.random(n) < 0.05, 'snr': rng.uniform(5, 50, n),
+            'reliability': rng.uniform(0, 1, n), 'band': 'r'})
+        frames.append(df)
+    frames[2] = pd.concat([frames[2], frames[1].iloc[:5]], ignore_index=True)   # duplicate obsIds
+    for k, df in enumerate(frames):
+        df.to_parquet(d / f'night_{k:02d}.parquet', index=False)
+    return d, frames
+
+
+@pytest.mark.parametrize('kind', ['files', 'directory', 'hive', 'csv'])
+def test_parallel_conversion_matches_serial(tmp_path, kind):
+    pytest.importorskip('pyarrow')
+    d, frames = _daily_files(tmp_path)
+    if kind == 'files':
+        inputs = sorted(str(p) for p in d.glob('*.parquet'))
+    elif kind == 'directory':
+        inputs = [str(d)]
+    elif kind == 'hive':
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        allr = pd.concat(frames, ignore_index=True).assign(night=lambda x: np.floor(x.midpointMjdTai - 0.5).astype(int))
+        pq.write_to_dataset(pa.Table.from_pandas(allr, preserve_index=False), str(tmp_path / 'hive'),
+                            partition_cols=['night'])
+        inputs = [str(tmp_path / 'hive')]
+    else:
+        inputs = []
+        for k, df in enumerate(frames):
+            df.astype({'diaSourceId': str}).to_csv(tmp_path / f'n{k}.csv', index=False)
+            inputs.append(str(tmp_path / f'n{k}.csv'))
+    assert len(ppdb.work_units(inputs)) == len(frames)
+    kw = dict(static_nights=2, static_match='position', min_reliability=0.2)
+    ser = ppdb.convert_files(inputs, str(tmp_path / 's.parquet'), verbose=False, workers=1, **kw)
+    par = ppdb.convert_files(inputs, str(tmp_path / 'p.parquet'), verbose=False, workers=3, **kw)
+    assert len(ser) > 0
+    pd.testing.assert_frame_equal(ser, par)
+    pd.testing.assert_frame_equal(pd.read_parquet(tmp_path / 's.parquet'), pd.read_parquet(tmp_path / 'p.parquet'))
+
+
+def test_pipeline_uses_8_ppdb_workers_by_default(monkeypatch, tmp_path):
+    from heliolinc3d_gpu.cli import build_parser
+    a = build_parser().parse_args(['pipeline', 'x.parquet'])
+    assert a.ppdb_workers == 8
+    seen = {}
+    monkeypatch.setattr(ppdb, 'convert_files', lambda paths, out, **k: seen.update(k) or (_ for _ in ()).throw(StopIteration))
+    from heliolinc3d_gpu import pipeline
+    for extra, want in (([], 8), (['--ppdb-args=--workers 3'], 3), (['--ppdb-workers', '2'], 2)):
+        a = build_parser().parse_args(['pipeline', 'x.parquet', '-o', str(tmp_path / 'out'), *extra])
+        with pytest.raises(StopIteration):
+            pipeline.run(a)
+        assert seen['workers'] == want

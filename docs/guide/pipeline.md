@@ -37,7 +37,8 @@ directory:
 
 1. **ppdb**: PPDB DiaSource tables (CSV or parquet, files or dataset directories) are converted as by
    [`heliolinc3d-gpu ppdb`](../data/ppdb.md). Options for that step go in one string, e.g.
-   `--ppdb-args "--min-reliability 0.5 --truth ssobjects.parquet"`. With `--detections det.parquet` the pipeline
+   `--ppdb-args "--min-reliability 0.5 --truth ssobjects.parquet"`. Input files are converted by 8 processes
+   (`--ppdb-workers`, see [parallel conversion](../data/ppdb.md#many-input-files-parallel-conversion)). With `--detections det.parquet` the pipeline
    starts from an existing linker input instead.
 2. **link**: `heliolinc3d-gpu link`, with options in `--link-args` (default `--window-nights 14`, rolling windows
    for multi-week data). The [minimum-motion cut](purity.md#static-sources-and-the-minimum-motion-cut) is on, as in

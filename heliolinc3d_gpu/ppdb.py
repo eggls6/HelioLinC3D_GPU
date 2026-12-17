@@ -312,24 +312,61 @@ def iter_tables(paths, chunksize=1_000_000, extra_columns=()):
     (for example hive-partitioned `detector=12/part-0.parquet`; partition columns are read too). Column names are
     matched without regard to case and renamed to the PPDB spelling.
     """
-    want = _NEEDED | set(extra_columns)
     for p in paths:
-        p = str(p)
-        if is_parquet(p):
-            import pyarrow.dataset as ds
-            dset = ds.dataset(p, format='parquet', partitioning='hive' if __import__('os').path.isdir(p) else None)
-            ren = _canonical(dset.schema.names, want)
-            for b in dset.to_batches(columns=list(ren), batch_size=chunksize):
-                if b.num_rows:
-                    yield b.to_pandas().rename(columns=ren)
+        yield from _iter_unit((str(p), None), chunksize, extra_columns)
+
+
+def _iter_unit(unit, chunksize=1_000_000, extra_columns=()):
+    """Chunks of one work unit `(path, files)`: a whole table if `files` is None, else those files of the
+    parquet dataset directory `path` (with its hive partition columns)."""
+    import os
+    want = _NEEDED | set(extra_columns)
+    p, files = unit
+    if files is not None or is_parquet(p):
+        import pyarrow.dataset as ds
+        if files is not None:
+            dset = ds.dataset(list(files), format='parquet', partitioning='hive', partition_base_dir=p)
         else:
-            # 18-19 digit ids are read as text, so a float parse cannot silently round them
-            head = pd.read_csv(p, nrows=0).columns
-            ren = _canonical(head, want)
-            ids = {c for c in ren if ren[c] in _ID_COLUMNS}
-            for ch in pd.read_csv(p, usecols=list(ren), chunksize=chunksize, low_memory=False,
-                                  dtype=dict.fromkeys(ids, str)):
-                yield ch.rename(columns=ren)
+            dset = ds.dataset(p, format='parquet', partitioning='hive' if os.path.isdir(p) else None)
+        ren = _canonical(dset.schema.names, want)
+        for b in dset.to_batches(columns=list(ren), batch_size=chunksize):
+            if b.num_rows:
+                yield b.to_pandas().rename(columns=ren)
+    else:
+        # 18-19 digit ids are read as text, so a float parse cannot silently round them
+        head = pd.read_csv(p, nrows=0).columns
+        ren = _canonical(head, want)
+        ids = {c for c in ren if ren[c] in _ID_COLUMNS}
+        for ch in pd.read_csv(p, usecols=list(ren), chunksize=chunksize, low_memory=False,
+                              dtype=dict.fromkeys(ids, str)):
+            yield ch.rename(columns=ren)
+
+
+def work_units(paths):
+    """Split inputs into independent work units for parallel conversion: one per file, and one per data file
+    of a parquet dataset directory (for example one file per night). Order is the serial reading order."""
+    import os
+    units = []
+    for p in map(str, paths):
+        if os.path.isdir(p) and is_parquet(p):
+            import pyarrow.dataset as ds
+            files = ds.dataset(p, format='parquet', partitioning='hive').files
+            units += [(p, (f,)) for f in files] if len(files) > 1 else [(p, None)]
+        else:
+            units.append((p, None))
+    return units
+
+
+def _convert_unit(unit, chunksize, kw):
+    """Worker: convert one work unit; returns (detections or None, cut statistics, rows read)."""
+    stats, parts, nin = {}, [], 0
+    for ch in _iter_unit(unit, chunksize, kw.get('keep', DEFAULT_KEEP)):
+        nin += len(ch)
+        parts.append(convert(ch, stats=stats, **kw))
+    if len({q.obsId.dtype.kind for q in parts}) > 1:
+        for q in parts:
+            q['obsId'] = q.obsId.astype(str)
+    return (pd.concat(parts, ignore_index=True) if parts else None), stats, nin
 
 
 def write_table(df, path):
@@ -340,20 +377,49 @@ def write_table(df, path):
 
 
 def convert_files(paths, output, chunksize=1_000_000, verbose=True, truth=None, truth_radius=1.0,
-                  static_nights=0, static_match='auto', static_radius=1.0, **kw):
+                  static_nights=0, static_match='auto', static_radius=1.0, workers=1, **kw):
     """Convert PPDB files into one HelioLinC detection file (.parquet recommended, or .csv).
 
     `truth`: optional list of PPDB Solar System tables used to label detections (`attach_truth`).
     `static_nights`: if > 0, drop static sources seen on this many nights or more (`static_sources` with
     `static_match` and `static_radius` [arcsec]), over all input files together.
+    `workers`: processes converting input files in parallel (one per file, or per data file of a parquet dataset
+    directory). Duplicate removal, sorting, the static filter and truth labels run once on the merged set, so
+    the result is the same for any number of workers.
     """
     t0 = _time.time()
     stats, parts, nin = {}, [], 0
-    for ch in iter_tables(paths, chunksize, extra_columns=kw.get('keep', DEFAULT_KEEP)):
-        nin += len(ch)
-        parts.append(convert(ch, stats=stats, **kw))
+    units = work_units(paths)
+    workers = max(1, min(int(workers or 1), len(units)))
+
+    def add(res):
+        nonlocal nin
+        d, st, n = res
+        nin += n
+        for k, v in st.items():
+            stats[k] = stats.get(k, 0) + v
+        if d is not None:
+            parts.append(d)
+
+    if workers == 1:
+        for ch in iter_tables(paths, chunksize, extra_columns=kw.get('keep', DEFAULT_KEEP)):
+            nin += len(ch)
+            parts.append(convert(ch, stats=stats, **kw))
+            if verbose:
+                print(f'  read {nin} rows', flush=True)
+    else:
+        from concurrent.futures import ProcessPoolExecutor
+        from multiprocessing import get_context
+        if kw.get('ephemeris', 'builtin') != 'builtin':   # fetch a downloaded kernel once, not in every worker
+            observer_positions([60000.0], kw.get('site', RUBIN_SITE), kw['ephemeris'])
         if verbose:
-            print(f'  read {nin} rows', flush=True)
+            print(f'  converting {len(units)} input file(s) with {workers} workers', flush=True)
+        with ProcessPoolExecutor(workers, mp_context=get_context('spawn')) as ex:
+            futs = [ex.submit(_convert_unit, u, chunksize, kw) for u in units]
+            for i, f in enumerate(futs):          # in input order, so duplicates resolve as in a serial run
+                add(f.result())
+                if verbose:
+                    print(f'  {i + 1}/{len(units)} files, read {nin} rows', flush=True)
     if len({q.obsId.dtype.kind for q in parts}) > 1:          # integer and text ids from different files
         for q in parts:
             q['obsId'] = q.obsId.astype(str)
@@ -448,12 +514,15 @@ def add_arguments(p):
                         '--static-radius; auto = id when diaObjectId is present')
     p.add_argument('--static-radius', type=float, default=1.0, help='match radius for --static-match position [arcsec]')
     p.add_argument('--chunksize', type=int, default=1_000_000, help='rows read at a time')
+    p.add_argument('--workers', type=int, default=1,
+                   help='processes converting input files in parallel (one per file, or per data file of a '
+                        'parquet dataset directory); the output does not depend on it')
 
 
 def run(a):
     expand = lambda pats: sorted({f for pat in pats for f in (glob.glob(pat) or [pat])})
     paths = expand(a.inputs)
-    convert_files(paths, a.output, chunksize=a.chunksize, truth=expand(a.truth) if a.truth else None,
+    convert_files(paths, a.output, chunksize=a.chunksize, workers=a.workers, truth=expand(a.truth) if a.truth else None,
                   truth_radius=a.truth_radius, product=a.product, id_column=a.id_column, min_snr=a.min_snr,
                   min_reliability=a.min_reliability, drop_negative=not a.keep_negative,
                   drop_dipoles=a.drop_dipoles, drop_flagged=not a.keep_flagged, sigma_floor=a.sigma_floor,

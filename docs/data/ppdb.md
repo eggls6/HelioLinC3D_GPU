@@ -14,6 +14,23 @@ The converter is one file, `heliolinc3d_gpu/ppdb.py`, which also runs on its own
 `python ppdb.py diasources.csv -o detections.parquet`. It reads several files or a glob at once, in chunks of
 `--chunksize` rows, and only the columns it needs.
 
+## Many input files: parallel conversion
+
+With many input files, such as one parquet file per night in `dp2_dia/`, `--workers N` converts N files at a time
+in separate processes (observer positions, TAI to TDB, cuts):
+
+```bash
+heliolinc3d-gpu ppdb dp2_dia/ -o detections.parquet --workers 8 --static-nights 2 --product DP2-DS
+```
+
+A parquet dataset directory is split into its data files; CSV files and single parquet files are one unit each, so
+one big file still runs on one core. Removing duplicate obsIds, sorting, the static-source filter and `--truth`
+labels run once on the merged detections, so the output is the same for any number of workers
+(`tests/test_ppdb.py`). Each worker holds its converted files until the merge, so memory is about the same as a
+serial run. `heliolinc3d-gpu pipeline` uses 8 workers by default (`--ppdb-workers`). On 8 synthetic files of
+400,000 rows, 4 workers took 10 s instead of 25 s on a 4-core machine; the merge, sort and write are not
+parallel.
+
 ## Parquet and CSV inputs
 
 | Input | Example | Notes |

@@ -4,7 +4,8 @@ Steps, each writing into the output directory and skipped on a re-run when its o
 `--redo STEP` one step and the steps after it):
 
 1. **ppdb** (`ppdb.convert_files`): PPDB DiaSource tables (CSV or parquet) -> `detections.parquet` with times in TDB
-   and Rubin's heliocentric position. Extra options go in `--ppdb-args`.
+   and Rubin's heliocentric position, converting input files on `--ppdb-workers` (default 8) processes. Extra
+   options go in `--ppdb-args`.
 2. **link** (`heliolinc3d-gpu link`) -> `linkages.parquet`. Extra options go in `--link-args` (default
    `--window-nights 14`, the rolling windows used for multi-week PPDB data). The static-source cut
    (`--min-motion 0.05` "/h) is on by default as in `link`.
@@ -114,7 +115,8 @@ def run(a, log=print, fetch=None):
         log(f'[ppdb] {det_path} exists, skipped')
     else:
         log(f'[ppdb] converting {len(a.inputs)} input(s)')
-        pa = build_parser().parse_args(['ppdb', *a.inputs, '-o', det_path, *shlex.split(a.ppdb_args or '')])
+        pa = build_parser().parse_args(['ppdb', *a.inputs, '-o', det_path, '--workers', str(a.ppdb_workers),
+                                        *shlex.split(a.ppdb_args or '')])
         pa.func(pa)
         redo |= set(STEPS[1:])
     times['ppdb'] = time.time() - t0
@@ -250,6 +252,9 @@ def add_arguments(q):
     q.add_argument('--detections', default=None,
                    help='use this linker input (from heliolinc3d-gpu ppdb) instead of converting INPUTS')
     q.add_argument('--ppdb-args', default='', help='extra options for heliolinc3d-gpu ppdb, as one string')
+    q.add_argument('--ppdb-workers', type=int, default=8,
+                   help='processes converting PPDB input files in parallel (ppdb --workers; "--workers N" in '
+                        '--ppdb-args takes precedence)')
     q.add_argument('--link-args', default=DEFAULT_LINK_ARGS,
                    help='options for heliolinc3d-gpu link, as one string (e.g. "--window-nights 14 --device gpu")')
     q.add_argument('--chi2-max', type=float, default=1.6, help='fit and report only linkages with chi2_red below this')

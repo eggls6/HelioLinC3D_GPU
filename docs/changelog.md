@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.9 (2026-12)
+
+- **Parallel PPDB conversion** (`ppdb --workers N`, `ppdb.convert_files(workers=)`): input files, and the data files
+  of a parquet dataset directory (for example one file per night), are converted in N processes. Duplicate removal,
+  sorting, the static-source filter and truth labels still run once on the merged set, so the output is identical to
+  a serial run (`tests/test_ppdb.py`, for file lists, dataset directories, hive partitions and CSV). Default 1.
+- **`pipeline --ppdb-workers N`**, default 8: the pipeline's conversion step uses 8 processes unless
+  `--ppdb-args "--workers N"` says otherwise.
+
 ## 0.3.8 (2026-12)
 
 - **Exact radial motion by default** (`link --radial sundman|rk4`, `HelioLinC(radial=)`): the radial Kepler equation

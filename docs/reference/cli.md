@@ -38,7 +38,7 @@ usage: heliolinc3d-gpu ppdb [-h] [-o OUTPUT] [--id-column ID_COLUMN] [--min-snr 
                             [--ephemeris EPHEMERIS] [--product PRODUCT] [--truth TRUTH [TRUTH ...]]
                             [--truth-radius TRUTH_RADIUS] [--static-nights STATIC_NIGHTS]
                             [--static-match {auto,id,position}] [--static-radius STATIC_RADIUS]
-                            [--chunksize CHUNKSIZE]
+                            [--chunksize CHUNKSIZE] [--workers WORKERS]
                             inputs [inputs ...]
 
 positional arguments:
@@ -83,6 +83,8 @@ options:
                         match radius for --static-match position [arcsec] (default: 1.0)
   --chunksize CHUNKSIZE
                         rows read at a time (default: 1000000)
+  --workers WORKERS     processes converting input files in parallel (one per file, or per data file of a parquet
+                        dataset directory); the output does not depend on it (default: 1)
 ```
 
 ## heliolinc3d-gpu link
@@ -547,16 +549,14 @@ PPDB tables to known and new objects in one command: conversion, linking, find_o
 
 ```text
 usage: heliolinc3d-gpu pipeline [-h] [-o OUTPUT] [--detections DETECTIONS] [--ppdb-args PPDB_ARGS]
-                                [--link-args LINK_ARGS] [--chi2-max CHI2_MAX] [--fo FO] [--fo-data FO_DATA]
-                                [--fo-prefix FO_PREFIX] [--no-install] [--fo-workers FO_WORKERS]
+                                [--ppdb-workers PPDB_WORKERS] [--link-args LINK_ARGS] [--chi2-max CHI2_MAX] [--fo FO]
+                                [--fo-data FO_DATA] [--fo-prefix FO_PREFIX] [--no-install] [--fo-workers FO_WORKERS]
                                 [--fo-timeout FO_TIMEOUT] [--jpl-eph JPL_EPH] [--max-rms MAX_RMS]
-                                [--outlier-arcsec OUTLIER_ARCSEC] [--max-outliers MAX_OUTLIERS]
-                                [--allow-unbound] [--no-identify] [--jpl-all] [--radius RADIUS]
-                                [--per-link PER_LINK] [--mpc-code MPC_CODE]
-                                [--label-fraction LABEL_FRACTION] [--trksub-prefix TRKSUB_PREFIX]
-                                [--trksub-start TRKSUB_START] [--submitter SUBMITTER]
-                                [--institution INSTITUTION] [--force]
-                                [--redo {ppdb,link,find_orb,identify,classify}]
+                                [--outlier-arcsec OUTLIER_ARCSEC] [--max-outliers MAX_OUTLIERS] [--allow-unbound]
+                                [--no-identify] [--jpl-all] [--radius RADIUS] [--per-link PER_LINK]
+                                [--mpc-code MPC_CODE] [--label-fraction LABEL_FRACTION]
+                                [--trksub-prefix TRKSUB_PREFIX] [--trksub-start TRKSUB_START] [--submitter SUBMITTER]
+                                [--institution INSTITUTION] [--force] [--redo {ppdb,link,find_orb,identify,classify}]
                                 [inputs ...]
 
 positional arguments:
@@ -569,9 +569,12 @@ options:
                         use this linker input (from heliolinc3d-gpu ppdb) instead of converting INPUTS
   --ppdb-args PPDB_ARGS
                         extra options for heliolinc3d-gpu ppdb, as one string (default: )
+  --ppdb-workers PPDB_WORKERS
+                        processes converting PPDB input files in parallel (ppdb --workers; "--workers N" in --ppdb-
+                        args takes precedence) (default: 8)
   --link-args LINK_ARGS
-                        options for heliolinc3d-gpu link, as one string (e.g. "--window-nights 14 --device
-                        gpu") (default: --window-nights 14)
+                        options for heliolinc3d-gpu link, as one string (e.g. "--window-nights 14 --device gpu")
+                        (default: --window-nights 14)
   --chi2-max CHI2_MAX   fit and report only linkages with chi2_red below this (default: 1.6)
 
 find_orb:
@@ -587,8 +590,8 @@ find_orb:
   --jpl-eph JPL_EPH     JPL DE ephemeris file for find_orb (e.g. linux_p1550p2650.440)
   --max-rms MAX_RMS     largest find_orb RMS residual [arcsec] (default: 0.3)
   --outlier-arcsec OUTLIER_ARCSEC
-                        residual above which an observation counts as an outlier [arcsec] (if also above 3
-                        sigma) (default: 0.5)
+                        residual above which an observation counts as an outlier [arcsec] (if also above 3 sigma)
+                        (default: 0.5)
   --max-outliers MAX_OUTLIERS
                         largest fraction of outliers in an accepted fit (default: 0.1)
   --allow-unbound       accept significantly unbound fits (e - 3 sigma_e >= 1)
@@ -600,8 +603,8 @@ identification:
   --per-link PER_LINK   exposures per linkage checked against JPL (default: 1)
   --mpc-code MPC_CODE   observatory code of the detections (default: X05)
   --label-fraction LABEL_FRACTION
-                        a PPDB label identifies a linkage if it covers at least this fraction of its
-                        detections (default: 0.9)
+                        a PPDB label identifies a linkage if it covers at least this fraction of its detections
+                        (default: 0.9)
 
 output:
   --trksub-prefix TRKSUB_PREFIX
