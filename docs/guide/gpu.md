@@ -141,3 +141,22 @@ To see the split on your data, set `HELIOLINC_PROFILE=1`. Every hypothesis then 
 Much time "waiting for host reads" means the GPU is starved by the disk or page cache (put `TMPDIR` on a fast local
 disk, and keep enough free RAM for the window's tracklets to stay in the page cache). Most time in batches but little
 waiting means the transfers and the per-batch GPU work dominate.
+
+### Rate index and arrows on the device (0.3.7)
+
+Two more changes for windows with many batches, again with the same results:
+
+- **Rate index.** The first hypothesis of a window sorts the tracklets of every batch by sky rate (chord/Δt) and
+  keeps, per block of 4096 sorted tracklets, the smallest rate and the largest observer-baseline rate. A hypothesis
+  then streams only the blocks that can pass its speed pre-selection, `chord·ρ_min ≤ v_esc·Δt + baseline`, and the
+  device puts them back in stored order, so the arrows and candidates are identical. The index takes 12 bytes per
+  tracklet of host memory (about 36 GB for a 3-billion-tracklet DP2 window). `--rate-index auto` (default) uses it on
+  a GPU when it fits in a quarter of the free RAM; `on`/`off` force it.
+- **Arrows stay on the GPU** between batches while they take less than a quarter of the memory that was free at
+  the start of the hypothesis; only beyond that do they move to host memory.
+
+What to expect: in a dense synthetic field (2.7 million tracklets, default grid at ṙ = 0) the rate index streamed
+100% of the tracklets for r ≤ 1.7 au, 53% at 2.0 au, 12% at 3.1 au and 6% at 4 au. Most of the time of a hypothesis
+grid is spent at small r, where many tracklets become arrows and clustering is expensive, so on that field the total
+CPU time hardly changed (87 s to 89 s); the gain is in the streaming part, which matters more on a GPU. The
+`[profile]` lines show the streamed fraction of every hypothesis.

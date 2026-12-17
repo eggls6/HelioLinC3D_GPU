@@ -39,3 +39,31 @@ def test_one_pass_for_both_roots_keeps_candidate_order(monkeypatch, capsys):
     err = capsys.readouterr().err
     assert err.count('[profile]') == 4 and 'waiting for host reads' in err
     assert small.stats['t_batches'] > 0
+
+
+def test_rate_index_gives_same_candidates_and_skips_work():
+    """The rate index streams only blocks of tracklets that can pass the speed pre-selection, in stored order:
+    identical candidate lists (same order) as streaming every batch, and fewer tracklets at large r."""
+    import heliolinc3d_gpu.linker as lk
+    det = make_synthetic(n_mba=60, n_neo=6, false_per_visit=400, seed=8)
+    old = lk.RATE_BLOCK
+    lk.RATE_BLOCK = 16                       # small blocks, so that a small test field has many
+    try:
+        plain = HelioLinC(det, backend=Backend(False), batch_pairs=97, rate_index=False)
+        index = HelioLinC(det, backend=Backend(False), batch_pairs=97, rate_index=True)
+        assert plain.nbatches > 3
+        for h in ((0.9, 0.0), (1.4, -0.004), (2.5, 0.0), (3.8, 0.01)):
+            a, b = plain.link_hypothesis(*h), index.link_hypothesis(*h)
+            assert [c[0].tolist() for c in a] == [c[0].tolist() for c in b]
+            assert all(np.array_equal(x[1], y[1]) for x, y in zip(a, b))
+        assert index.stats['arrows_eval'] == plain.stats['arrows_eval']
+        assert index.stats['arrows_adm'] == plain.stats['arrows_adm']
+        assert index.stats['streamed'] < plain.stats['streamed']
+    finally:
+        lk.RATE_BLOCK = old
+
+
+def test_rate_index_auto_is_off_on_cpu():
+    det = make_synthetic(n_mba=10, n_neo=0, false_per_visit=20, seed=9)
+    L = HelioLinC(det, backend=Backend(False), batch_pairs=50)
+    assert not L._use_rate_index()

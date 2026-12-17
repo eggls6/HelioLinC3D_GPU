@@ -87,7 +87,7 @@ def _linker_kwargs(a):
               rho_scaled_radius=not a.fixed_radius, cross_station=a.cross_station, max_baseline=a.max_baseline,
               tref=a.tref, tscale=a.tscale, split_levels=a.split_levels,
               batch_pairs='auto' if str(a.batch_pairs) == 'auto' else int(float(a.batch_pairs)),
-              vinf_max=a.vinf_max*KM_S)
+              vinf_max=a.vinf_max*KM_S, rate_index={'on': True, 'off': False}.get(a.rate_index, 'auto'))
     tk = {}
     if a.rate_range is not None:
         tk['ratemin_deg'], tk['ratemax_deg'] = a.rate_range
@@ -451,6 +451,10 @@ def build_parser():
     g.add_argument('--rho-floor', type=float, help='closest range [au] for the cross-station parallax widening; 0.05 if unset')
     g = l.add_argument_group('clustering and filtering')
     g.add_argument('--cr', type=float, default=0.002, help='clustering radius [au] at 1 au range')
+    g.add_argument('--rate-index', choices=('auto', 'on', 'off'), default='auto',
+                   help='with several tracklet batches, sort them by sky rate once so each hypothesis streams only '
+                        'tracklets that can pass its speed pre-selection (same results). auto: on a GPU when the '
+                        'index (12 bytes per tracklet) fits in a quarter of the free RAM')
     g.add_argument('--vinf-max', type=float, default=0.0, metavar='KM_S',
                    help='also admit unbound arrows up to this hyperbolic excess speed [km/s] (v^2 < 2GM/r + vinf^2); '
                         '0 keeps bound orbits only. For dedicated comet/interstellar-object searches, with a wider '

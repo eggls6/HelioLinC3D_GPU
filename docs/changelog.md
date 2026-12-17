@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.7 (2026-12)
+
+- **Rate index** (`link --rate-index auto|on|off`, `HelioLinC(rate_index=)`): with more tracklets than one batch, the
+  tracklets of every batch are sorted by sky rate once per window, and each hypothesis streams only the blocks of 4096
+  sorted tracklets that can pass its speed pre-selection. The device restores the stored order, so arrows and
+  candidates are identical to 0.3.6 (tests in `tests/test_batches.py` and `tests/test_gpu_path.py`). 12 bytes per
+  tracklet of host memory; `auto` uses it on a GPU when it fits in a quarter of the free RAM.
+- **Arrows stay on the GPU** between tracklet batches while they take less than a quarter of the free device memory,
+  instead of moving to host memory after every batch.
+- `[profile]` lines also give the number of tracklets streamed per hypothesis.
+
 ## 0.3.6 (2026-12)
 
 - **Fewer transfers with many tracklet batches** (GPU runs whose windows hold more tracklets than one batch, such as

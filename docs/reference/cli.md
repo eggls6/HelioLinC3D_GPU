@@ -95,7 +95,7 @@ usage: heliolinc3d-gpu link [-h] [-o OUTPUT] [--r-min R_MIN] [--r-max R_MAX] [--
                             [--rate-bands RATE_BANDS] [--rate-edges RATE [RATE ...]] [--rate-overlap RATE_OVERLAP]
                             [--tracklet-workers TRACKLET_WORKERS] [--thin-gap THIN_GAP] [--thin-repeats THIN_REPEATS]
                             [--reattach-arcsec REATTACH_ARCSEC] [--cross-station] [--max-baseline MAX_BASELINE]
-                            [--rho-floor RHO_FLOOR] [--cr CR] [--vinf-max KM_S] [--fixed-radius] [--tscale TSCALE]
+                            [--rho-floor RHO_FLOOR] [--cr CR] [--rate-index {auto,on,off}] [--vinf-max KM_S] [--fixed-radius] [--tscale TSCALE]
                             [--min-samples MIN_SAMPLES] [--min-nights MIN_NIGHTS] [--split-levels SPLIT_LEVELS]
                             [--trim TRIM] [--var-limit VAR_LIMIT] [--chi2-iters CHI2_ITERS] [--chi2-max CHI2_MAX]
                             [--chi2-max-3night CHI2_MAX_3NIGHT] [--min-motion ARCSEC_PER_H]
@@ -163,6 +163,10 @@ tracklets:
 
 clustering and filtering:
   --cr CR               clustering radius [au] at 1 au range (default: 0.002)
+  --rate-index {auto,on,off}
+                        with several tracklet batches, sort them by sky rate once so each hypothesis streams only
+                        tracklets that can pass its speed pre-selection (same results). auto: on a GPU when the index
+                        (12 bytes per tracklet) fits in a quarter of the free RAM (default: auto)
   --vinf-max KM_S       also admit unbound arrows up to this hyperbolic excess speed [km/s] (v^2 < 2GM/r + vinf^2); 0
                         keeps bound orbits only. For dedicated comet/interstellar-object searches, with a wider
                         --rdot-max (see the Unbound objects guide) (default: 0.0)

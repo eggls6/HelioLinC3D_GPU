@@ -21,6 +21,26 @@ from .progress import Progress, resolve_mode
 BYTES_PER_PAIR = 2000
 #: device memory per arrow for clustering [bytes]: 6-D states, indices, grid keys and sort buffers (with a margin)
 BYTES_PER_ARROW = 400
+#: memory of one stored arrow between batches [bytes]: index, position, velocity, range
+ARROW_PART_BYTES = 64
+#: tracklets per block of the rate index (see `HelioLinC._build_rate_index`)
+RATE_BLOCK = 4096
+
+
+def _round_down32(x):
+    """float32 values that are <= the float64 input (a lower bound that survives the narrowing)."""
+    y = np.asarray(x, np.float64).astype(np.float32)
+    up = y.astype(np.float64) > x
+    y[up] = np.nextafter(y[up], np.float32(-np.inf))
+    return y
+
+
+def _round_up32(x):
+    """float32 values that are >= the float64 input."""
+    y = np.asarray(x, np.float64).astype(np.float32)
+    dn = y.astype(np.float64) < x
+    y[dn] = np.nextafter(y[dn], np.float32(np.inf))
+    return y
 
 
 def auto_batch_pairs(backend, fraction=0.25, cpu_default=10_000_000):
@@ -78,13 +98,18 @@ class HelioLinC:
             heliocentric speed v satisfies v^2 < 2 GM / r + vinf_max^2. The default 0 keeps bound orbits only;
             set it (e.g. 60 km/s = 0.0347 au/day) for dedicated searches for interstellar objects and
             near-parabolic or hyperbolic comets, together with a wider rdot grid.
+        rate_index: with more tracklets than one batch, sort the tracklets of every batch by sky rate once
+            (`_build_rate_index`), so that each hypothesis streams only the blocks of tracklets that can pass its
+            speed pre-selection, in their original order: same arrows, same candidates, less work at large r.
+            'auto' (default): on a GPU, when the index (12 bytes per tracklet) fits in a quarter of the free host
+            memory; True/'on': always; False/'off': never.
     """
 
     def __init__(self, detections, backend=None, cr=0.002, min_samples=3, min_nights=3, tscale=None,
                  rho_scaled_radius=True, light_time=True, sc_iter=2, roots=(1, -1),
                  mean_state_var_limit=None, trim=0.25, tracklet_kw=None, cross_station=False,
                  max_baseline=0.0, tref=None, split_levels=3, tracklets=None, tracklet_workers=1,
-                 batch_pairs='auto', tracklet_offset=0, vinf_max=0.0):
+                 batch_pairs='auto', tracklet_offset=0, vinf_max=0.0, rate_index='auto'):
         self.B = backend or Backend()
         xp = self.xp = self.B.xp
         d = detections.reset_index(drop=True)
@@ -129,7 +154,9 @@ class HelioLinC:
         self.nbatches = -(-len(p)//self.batch) if len(p) else 0
         self._dev = self._pair_batch(0, len(p)) if self.nbatches == 1 else None   # one batch: keep on device
         self.stats = dict(arrows_eval=0, arrows_adm=0, t_hyp=0.0, splits=0, tiles=0, skipped=0, t_wait_host=0.0,
-                          t_batches=0.0)
+                          t_batches=0.0, streamed=0, t_rate_index=0.0)
+        self.rate_index = rate_index
+        self._ri = None                 # rate index (built on first use), see _build_rate_index
         self.max_arrows = None          # arrows clustered at once on the GPU; None: from free memory
         # HELIOLINC_PROFILE=1: one line per hypothesis on stderr with the time in tracklet batches, in waiting
         # for host reads and in clustering
@@ -159,14 +186,115 @@ class HelioLinC:
         base = xp.sqrt(xp.sum((self.o[pj] - self.o[pi])**2, axis=1))
         return pi, pj, pdt, chord, base
 
-    def _batches(self):
-        """Device pair arrays of every batch, (start, arrays). With several batches the host read of the next
-        batch runs in a helper thread while the device works on the current one."""
+    def _use_rate_index(self):
+        if self._dev is not None or self.nbatches <= 1:
+            return False
+        ri = self.rate_index
+        if ri in (True, 'on'):
+            return True
+        if ri in (False, 'off', None):
+            return False
+        if not self.B.gpu:
+            return False
+        try:
+            avail = os.sysconf('SC_AVPHYS_PAGES')*os.sysconf('SC_PAGE_SIZE')
+        except (ValueError, OSError, AttributeError):
+            return False
+        return 12*len(self.p_host) < 0.25*avail
+
+    def _build_rate_index(self):
+        """Sort the tracklets of every batch by their sky rate chord/dt, once.
+
+        Keeps, per batch, the tracklets' detection indices and their position in the batch in rate order (int32,
+        12 bytes per tracklet), and per block of `RATE_BLOCK` consecutive sorted tracklets the smallest rate
+        (rounded down) and the largest observer-baseline rate base/dt (rounded up). The speed pre-selection
+        `chord*rho_min <= vesc*dt + base` cannot pass any tracklet of a block with
+        `rate_min*rho_min > vesc + base_max`, so such blocks are skipped without changing the selection.
+        """
+        t0 = time.time()
+        xp = self.xp
+        idx = []
+        n = len(self.p_host)
+        if n >= 2**31 or len(self.night) >= 2**31:
+            raise ValueError('rate index needs fewer than 2**31 tracklets and detections per window')
+        for s, (pi, pj, pdt, chord, base) in self._batches(plain=True):
+            pos = xp.arange(len(pi), dtype=np.int64)
+            safe = pdt > 0
+            key = xp.where(safe, chord/xp.where(safe, pdt, 1.0), 0.0)
+            brt = xp.where(safe, base/xp.where(safe, pdt, 1.0), np.inf)
+            order = xp.argsort(key)
+            k = self.B.host(key[order]).astype(np.float64)
+            b = self.B.host(brt[order]).astype(np.float64)
+            qi = self.B.host(pi[order]).astype(np.int32)
+            qj = self.B.host(pj[order]).astype(np.int32)
+            po = self.B.host(pos[order]).astype(np.int32)
+            starts = np.arange(0, len(k), RATE_BLOCK)
+            kmin = _round_down32(k[starts])
+            bmax = _round_up32(np.maximum.reduceat(b, starts)) if len(k) else np.zeros(0, np.float32)
+            idx.append((s, qi, qj, po, starts, kmin, bmax))
+        self._ri = idx
+        self.stats['t_rate_index'] += time.time() - t0
+        if self.profile:
+            import sys
+            print(f'[profile] rate index of {n:,} tracklets in {len(idx)} batches built in '
+                  f'{self.stats["t_rate_index"]:.1f}s', file=sys.stderr, flush=True)
+
+    def _indexed_host_batches(self, cut):
+        """Host batches (qi, qj, positions) of the tracklets in rate-index blocks that `cut` can pass. Batches
+        follow the stored order and hold at most `self.batch` tracklets; inside a batch the tracklets are in
+        rate order (the device puts them back in stored order, see `_batches`)."""
+        acc, nacc = [], 0
+        for s, qi, qj, po, starts, kmin, bmax in self._ri:
+            ok = np.zeros(len(starts), bool)
+            for rho_min, vesc in cut.values():
+                ok |= kmin.astype(np.float64)*rho_min <= vesc + bmax.astype(np.float64)
+            if not ok.any():
+                continue
+            ends = np.r_[starts[1:], len(qi)]
+            sl = [slice(starts[k], ends[k]) for k in np.flatnonzero(ok)]
+            part = (np.concatenate([qi[x] for x in sl]), np.concatenate([qj[x] for x in sl]),
+                    np.concatenate([po[x] for x in sl]).astype(np.int64) + s)
+            if acc and nacc + len(part[0]) > self.batch:
+                yield tuple(np.concatenate([a[c] for a in acc]) for c in range(3))
+                acc, nacc = [], 0
+            acc.append(part); nacc += len(part[0])
+        if acc:
+            yield tuple(np.concatenate([a[c] for a in acc]) for c in range(3))
+
+    def _batches(self, cut=None, plain=False):
+        """Device pair arrays of every batch, as (positions, arrays): positions is the stored index of the
+        first tracklet (an int, consecutive tracklets) or an array of stored indices (rate index). With several
+        batches the host side of the next batch runs in a helper thread while the device works on the current
+        one. With `cut` ({root: (rho_min, vesc)}) and a rate index, only blocks that can pass are streamed."""
         if self._dev is not None:
             yield 0, self._dev
             return
         from concurrent.futures import ThreadPoolExecutor
         n = len(self.p_host)
+        if cut is not None and not plain and self._use_rate_index():
+            if self._ri is None:
+                self._build_rate_index()
+            it = self._indexed_host_batches(cut)
+            nxt = lambda: next(it, None)
+            with ThreadPoolExecutor(1) as ex:
+                fut = ex.submit(nxt)
+                while True:
+                    t0 = time.time()
+                    hb = fut.result()
+                    self.stats['t_wait_host'] += time.time() - t0
+                    if hb is None:
+                        return
+                    fut = ex.submit(nxt)
+                    qi, qj, pos = hb
+                    self.stats['streamed'] += len(pos)
+                    xp = self.xp
+                    pos = xp.asarray(pos)
+                    o = xp.argsort(pos)                  # back to the stored order, as without the index
+                    pos = pos[o]
+                    qi = xp.asarray(qi.astype(np.int64))[o]
+                    qj = xp.asarray(qj.astype(np.int64))[o]
+                    yield pos, self._device_batch(qi, qj)
+            return
         with ThreadPoolExecutor(1) as ex:
             fut = ex.submit(self._host_batch, 0, min(self.batch, n))
             for b in range(self.nbatches):
@@ -176,6 +304,8 @@ class HelioLinC:
                 self.stats['t_wait_host'] += time.time() - t0
                 if b + 1 < self.nbatches:
                     fut = ex.submit(self._host_batch, s + self.batch, min(s + 2*self.batch, n))
+                if not plain:
+                    self.stats['streamed'] += len(qi)
                 yield s, self._device_batch(qi, qj)
 
     def _arrows(self, r0, rdot0, root):
@@ -204,7 +334,17 @@ class HelioLinC:
             return out
         parts = {root: [] for root in cut}
         t0 = time.time()
-        for s, (pi, pj, pdt, chord, base) in self._batches():
+        # several batches on a GPU: arrows stay on the device while they take less than a quarter of the memory
+        # that was free when the hypothesis started, then all of them move to host memory
+        spill = self._dev is None and self.B.gpu
+        budget, held = 0.0, 0
+        if spill:
+            try:
+                budget = 0.25*float(self.B.free_bytes())
+            except Exception:
+                budget = 0.0
+        on_host = False
+        for s, (pi, pj, pdt, chord, base) in self._batches(cut):
             for root, (rho_min, vesc) in cut.items():
                 sel = xp.nonzero(chord*rho_min <= vesc*pdt + base)[0]
                 self.stats['arrows_eval'] += int(sel.size)
@@ -213,9 +353,16 @@ class HelioLinC:
                 a = self._arrow_batch(pi[sel], pj[sel], rr, rd, r0, rdot0, GMr, root)
                 if a is not None:
                     k, xpp, vpp, rk = a
-                    parts[root].append((sel[k] + s, xpp, vpp, rk))
-                    if self._dev is None and self.B.gpu:          # several batches: keep arrows in host memory
-                        parts[root][-1] = tuple(self.B.host(q) for q in parts[root][-1])
+                    idx = sel[k] + s if isinstance(s, int) else s[sel[k]]
+                    parts[root].append((idx, xpp, vpp, rk))
+                    if spill:
+                        held += int(idx.size)*ARROW_PART_BYTES
+                        if not on_host and held > budget:
+                            for ps in parts.values():
+                                ps[:] = [tuple(self.B.host(q) for q in pt) for pt in ps]
+                            on_host = True
+                        elif on_host:
+                            parts[root][-1] = tuple(self.B.host(q) for q in parts[root][-1])
         self.stats['t_batches'] += time.time() - t0
         for root, ps in parts.items():
             n = sum(int(q[0].size) for q in ps)
@@ -322,6 +469,7 @@ class HelioLinC:
         xp = self.xp
         out = []
         t0, w0, b0 = time.time(), self.stats['t_wait_host'], self.stats['t_batches']
+        s0 = self.stats['streamed']
         # several batches: one pass over them for both roots (each batch read and sent once); arrows are on the host
         # then. One batch stays on the device anyway: one root at a time keeps less device memory in use.
         multi = self._dev is None and self.nbatches > 1
@@ -349,9 +497,12 @@ class HelioLinC:
         if self.profile:
             import sys
             tb = self.stats['t_batches'] - b0
+            st = self.stats['streamed'] - s0
             print(f'[profile] r={r0:.4g} rdot={rdot0:+.4g}: {time.time() - t0:.1f}s total, {tb:.1f}s in '
                   f'{self.nbatches} tracklet batches (of which {self.stats["t_wait_host"] - w0:.1f}s waiting for '
-                  f'host reads), {time.time() - t0 - tb:.1f}s clustering; {len(out)} clusters', file=sys.stderr,
+                  f'host reads), {time.time() - t0 - tb:.1f}s clustering; {len(out)} clusters; streamed '
+                  f'{st:,} of {len(self.p_host):,} tracklets'
+                  + (' (rate index)' if self._ri is not None else ''), file=sys.stderr,
                   flush=True)
         return out
 

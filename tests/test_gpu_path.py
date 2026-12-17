@@ -164,3 +164,20 @@ def test_empty_hypotheses_and_windows(monkeypatch, survey):
     ref = rolling(gap, 2, 1, hyps, backend=Backend(False), min_nights=2, min_samples=2)
     res = rolling(gap, 2, 1, hyps, backend=B, min_nights=2, min_samples=2)
     assert len(ref) > 0 and _key(res) == _key(ref)
+
+
+@pytest.mark.parametrize('budget', ['large', 'tiny'])
+def test_rate_index_and_device_arrows_on_gpu_path(monkeypatch, survey, budget):
+    """Rate index plus arrows kept on the device (or spilled to the host at once with a tiny budget) on the
+    strict CuPy stand-in: the same linkages as the CPU without batches."""
+    import heliolinc3d_gpu.linker as lk
+    monkeypatch.setattr(lk, 'RATE_BLOCK', 8)
+    hyps = hypothesis_grid(1.0, 3.6, 6, 0.01, 3)
+    ref = HelioLinC(survey, backend=Backend(False), batch_pairs=0).run(hyps)
+    B = make_backend(monkeypatch)
+    if budget == 'tiny':
+        monkeypatch.setattr(lk, 'ARROW_PART_BYTES', 10**12)
+    L = HelioLinC(survey, backend=B, batch_pairs=50, rate_index=True)
+    assert L.nbatches > 2
+    assert _key(L.run(hyps)) == _key(ref)
+    assert L._ri is not None and L.stats['streamed'] > 0
