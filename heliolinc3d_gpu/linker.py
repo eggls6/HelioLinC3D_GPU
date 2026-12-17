@@ -27,6 +27,11 @@ ARROW_PART_BYTES = 64
 RATE_BLOCK = 4096
 
 
+def _index_dtype(n):
+    """Smallest of int32/int64 that holds indices 0..n-1."""
+    return np.int32 if n < 2**31 else np.int64
+
+
 def _round_down32(x):
     """float32 values that are <= the float64 input (a lower bound that survives the narrowing)."""
     y = np.asarray(x, np.float64).astype(np.float32)
@@ -219,7 +224,7 @@ class HelioLinC:
         """Sort the tracklets of every batch by their sky rate chord/dt, once.
 
         Keeps, per batch, the tracklets' detection indices and their position in the batch in rate order (int32,
-        12 bytes per tracklet), and per block of `RATE_BLOCK` consecutive sorted tracklets the smallest rate
+        12 bytes per tracklet, while detections and batch size stay below 2**31; any number of tracklets), and per block of `RATE_BLOCK` consecutive sorted tracklets the smallest rate
         (rounded down) and the largest observer-baseline rate base/dt (rounded up). The speed pre-selection
         `chord*rho_min <= vesc*dt + base` cannot pass any tracklet of a block with
         `rate_min*rho_min > vesc + base_max`, so such blocks are skipped without changing the selection.
@@ -228,8 +233,10 @@ class HelioLinC:
         xp = self.xp
         idx = []
         n = len(self.p_host)
-        if n >= 2**31 or len(self.night) >= 2**31:
-            raise ValueError('rate index needs fewer than 2**31 tracklets and detections per window')
+        # detection indices and positions inside one batch: int32 while they fit (the window's tracklet count,
+        # which can exceed 2**31 on DP2-size windows, does not matter: batch offsets are added in int64)
+        dti = _index_dtype(len(self.night))
+        dtp = _index_dtype(max(int(self.batch), 1))
         for s, (pi, pj, pdt, chord, base) in self._batches(plain=True):
             pos = xp.arange(len(pi), dtype=np.int64)
             safe = pdt > 0
@@ -238,9 +245,9 @@ class HelioLinC:
             order = xp.argsort(key)
             k = self.B.host(key[order]).astype(np.float64)
             b = self.B.host(brt[order]).astype(np.float64)
-            qi = self.B.host(pi[order]).astype(np.int32)
-            qj = self.B.host(pj[order]).astype(np.int32)
-            po = self.B.host(pos[order]).astype(np.int32)
+            qi = self.B.host(pi[order]).astype(dti)
+            qj = self.B.host(pj[order]).astype(dti)
+            po = self.B.host(pos[order]).astype(dtp)
             starts = np.arange(0, len(k), RATE_BLOCK)
             kmin = _round_down32(k[starts])
             bmax = _round_up32(np.maximum.reduceat(b, starts)) if len(k) else np.zeros(0, np.float32)

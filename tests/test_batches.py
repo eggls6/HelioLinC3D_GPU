@@ -67,3 +67,35 @@ def test_rate_index_auto_is_off_on_cpu():
     det = make_synthetic(n_mba=10, n_neo=0, false_per_visit=20, seed=9)
     L = HelioLinC(det, backend=Backend(False), batch_pairs=50)
     assert not L._use_rate_index()
+
+
+def test_rate_index_beyond_2_31_tracklets(monkeypatch):
+    """0.3.9 refused windows with 2**31 or more tracklets (DP2 has ~3e9 per 14-night window). Only detection
+    indices and positions inside a batch are stored in 32 bits, so the tracklet count must not matter; with
+    64-bit storage the candidates are the same."""
+    import heliolinc3d_gpu.linker as lk
+    assert lk._index_dtype(2**31 - 1) == np.int32 and lk._index_dtype(2**31) == np.int64
+    det = make_synthetic(n_mba=30, n_neo=3, false_per_visit=200, seed=11)
+    a = HelioLinC(det, backend=Backend(False), batch_pairs=97, rate_index=True)
+    b = HelioLinC(det, backend=Backend(False), batch_pairs=97, rate_index=True)
+    b.p_host = _BigLen(b.p_host)                     # pretend the window holds 3e9 tracklets
+    monkeypatch.setattr(lk, '_index_dtype', lambda n: np.int64)
+    for h in ((1.4, -0.004), (2.5, 0.0)):
+        x, y = a.link_hypothesis(*h), b.link_hypothesis(*h)
+        assert [c[0].tolist() for c in x] == [c[0].tolist() for c in y] and len(x) > 0
+    assert b._ri[0][1].dtype == np.int64
+
+
+class _BigLen:
+    """Array wrapper whose len() reports 3e9 while indexing reaches the real array."""
+    def __init__(self, a):
+        self._a = a
+
+    def __len__(self):
+        return 3_000_000_000
+
+    def __getitem__(self, k):
+        return self._a[k]
+
+    def __getattr__(self, k):
+        return getattr(self._a, k)

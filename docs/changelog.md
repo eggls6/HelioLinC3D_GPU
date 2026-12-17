@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.10 (2026-12)
+
+- **Fix: rate index on windows with 2³¹ or more tracklets.** 0.3.7–0.3.9 stopped with "rate index needs fewer than
+  2**31 tracklets and detections per window" on DP2-size windows (about 3 billion tracklets per 14-night window).
+  The index stores only detection indices and positions inside one batch in 32 bits, so the window's tracklet count
+  never mattered; the check is gone, and 64-bit storage is used only if detections or the batch size reach 2³¹.
+  Candidates are unchanged (`tests/test_batches.py`).
+
 ## 0.3.9 (2026-12)
 
 - **Parallel PPDB conversion** (`ppdb --workers N`, `ppdb.convert_files(workers=)`): input files, and the data files
