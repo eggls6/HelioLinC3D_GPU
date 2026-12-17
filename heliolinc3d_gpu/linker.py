@@ -103,13 +103,21 @@ class HelioLinC:
             speed pre-selection, in their original order: same arrows, same candidates, less work at large r.
             'auto' (default): on a GPU, when the index (12 bytes per tracklet) fits in a quarter of the free host
             memory; True/'on': always; False/'off': never.
+        radial: solution of the radial Kepler equation r'' = -GM/r^2 + h^2/r^3 that places the detections on the
+            hypothesis sphere. 'sundman' (default): exact, by Sundman regularisation and Laguerre-Conway iteration
+            (`geometry.radial_state_sundman`), valid for any window length. 'rk4': fourth-order Runge-Kutta with
+            `rk4_steps` fixed steps.
+        rk4_steps: steps of the 'rk4' solution. 'auto' (default): at most `geometry.RK4_MAX_STEP` (0.875) days per
+            step over the largest offset of a detection from tref, and at least 8 (8 steps for a 14-night window;
+            more for longer windows). An integer fixes the number.
     """
 
     def __init__(self, detections, backend=None, cr=0.002, min_samples=3, min_nights=3, tscale=None,
                  rho_scaled_radius=True, light_time=True, sc_iter=2, roots=(1, -1),
                  mean_state_var_limit=None, trim=0.25, tracklet_kw=None, cross_station=False,
                  max_baseline=0.0, tref=None, split_levels=3, tracklets=None, tracklet_workers=1,
-                 batch_pairs='auto', tracklet_offset=0, vinf_max=0.0, rate_index='auto'):
+                 batch_pairs='auto', tracklet_offset=0, vinf_max=0.0, rate_index='auto', radial='sundman',
+                 rk4_steps='auto'):
         self.B = backend or Backend()
         xp = self.xp = self.B.xp
         d = detections.reset_index(drop=True)
@@ -124,6 +132,11 @@ class HelioLinC:
         t = d.time.values.astype(float)
         self.tref = 0.5*(t.min() + t.max()) if tref is None else tref
         self.tscale = (t.max() - t.min())/4 if tscale is None else tscale
+        if radial not in ('sundman', 'rk4'):
+            raise ValueError(f"radial must be 'sundman' or 'rk4', not {radial!r}")
+        self.radial = radial
+        half = float(np.max(np.abs(t - self.tref))) if len(t) else 0.0
+        self.rk4_steps = ge.rk4_steps_for(half) if rk4_steps in ('auto', None) else int(rk4_steps)
         self.cr, self.min_samples, self.min_nights = cr, min_samples, min_nights
         self.rho_scaled, self.light_time, self.sc_iter, self.roots = rho_scaled_radius, light_time, sc_iter, roots
         self.var_limit, self.trim = mean_state_var_limit, trim
@@ -320,7 +333,7 @@ class HelioLinC:
         u, o, t, tref = self.u, self.o, self.t, self.tref
         GMr = (GM*r0)**0.5                                          # circular angular momentum
         # radial state of the hypothesis at every detection time, once (circular h)
-        rr, rd = ge.radial_state(xp, r0, rdot0, GMr, t - tref)
+        rr, rd = ge.radial_solve(xp, r0, rdot0, GMr, t - tref, self.radial, self.rk4_steps)
         out = {root: None for root in roots}
         cut = {}
         for root in roots:
@@ -393,7 +406,7 @@ class HelioLinC:
             # the tracklet's second detection follows by a short Taylor step from the first
             hn = xp.sqrt(xp.sum(xp.cross(Pi, v)**2, axis=1))
             h = xp.where(xp.isfinite(hn), hn, GMr)
-            ra, rda = ge.radial_state(xp, r0, rdot0, h, ti - tref)
+            ra, rda = ge.radial_solve(xp, r0, rdot0, h, ti - tref, self.radial, self.rk4_steps)
             h2 = h*h
             Pi, tei, rhoi = ge.project_from(xp, ui, oi, ti, ra, rda, ti, h2, root, lt)
             Pj, tej, _ = ge.project_from(xp, uj, oj, tj, ra, rda, ti, h2, root, lt)

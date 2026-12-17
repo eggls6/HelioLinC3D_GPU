@@ -87,7 +87,8 @@ def _linker_kwargs(a):
               rho_scaled_radius=not a.fixed_radius, cross_station=a.cross_station, max_baseline=a.max_baseline,
               tref=a.tref, tscale=a.tscale, split_levels=a.split_levels,
               batch_pairs='auto' if str(a.batch_pairs) == 'auto' else int(float(a.batch_pairs)),
-              vinf_max=a.vinf_max*KM_S, rate_index={'on': True, 'off': False}.get(a.rate_index, 'auto'))
+              vinf_max=a.vinf_max*KM_S, rate_index={'on': True, 'off': False}.get(a.rate_index, 'auto'),
+              radial=a.radial, rk4_steps='auto' if str(a.rk4_steps) == 'auto' else int(a.rk4_steps))
     tk = {}
     if a.rate_range is not None:
         tk['ratemin_deg'], tk['ratemax_deg'] = a.rate_range
@@ -455,6 +456,13 @@ def build_parser():
                    help='with several tracklet batches, sort them by sky rate once so each hypothesis streams only '
                         'tracklets that can pass its speed pre-selection (same results). auto: on a GPU when the '
                         'index (12 bytes per tracklet) fits in a quarter of the free RAM')
+    g.add_argument('--radial', choices=('sundman', 'rk4'), default='sundman',
+                   help="solution of the radial Kepler equation r'' = -GM/r^2 + h^2/r^3 for r(t): sundman (default) "
+                        'is exact for any window length (Sundman regularisation + Laguerre-Conway iteration); rk4 '
+                        'uses fixed Runge-Kutta steps (see --rk4-steps)')
+    g.add_argument('--rk4-steps', default='auto', metavar='auto|N',
+                   help='steps of --radial rk4. auto (default): at most 0.875 days per step over the window (8 for '
+                        'a 14-night window, at least 8); or a fixed number')
     g.add_argument('--vinf-max', type=float, default=0.0, metavar='KM_S',
                    help='also admit unbound arrows up to this hyperbolic excess speed [km/s] (v^2 < 2GM/r + vinf^2); '
                         '0 keeps bound orbits only. For dedicated comet/interstellar-object searches, with a wider '

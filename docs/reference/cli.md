@@ -95,7 +95,8 @@ usage: heliolinc3d-gpu link [-h] [-o OUTPUT] [--r-min R_MIN] [--r-max R_MAX] [--
                             [--rate-bands RATE_BANDS] [--rate-edges RATE [RATE ...]] [--rate-overlap RATE_OVERLAP]
                             [--tracklet-workers TRACKLET_WORKERS] [--thin-gap THIN_GAP] [--thin-repeats THIN_REPEATS]
                             [--reattach-arcsec REATTACH_ARCSEC] [--cross-station] [--max-baseline MAX_BASELINE]
-                            [--rho-floor RHO_FLOOR] [--cr CR] [--rate-index {auto,on,off}] [--vinf-max KM_S] [--fixed-radius] [--tscale TSCALE]
+                            [--rho-floor RHO_FLOOR] [--cr CR] [--rate-index {auto,on,off}] [--radial {sundman,rk4}]
+                            [--rk4-steps auto|N] [--vinf-max KM_S] [--fixed-radius] [--tscale TSCALE]
                             [--min-samples MIN_SAMPLES] [--min-nights MIN_NIGHTS] [--split-levels SPLIT_LEVELS]
                             [--trim TRIM] [--var-limit VAR_LIMIT] [--chi2-iters CHI2_ITERS] [--chi2-max CHI2_MAX]
                             [--chi2-max-3night CHI2_MAX_3NIGHT] [--min-motion ARCSEC_PER_H]
@@ -167,6 +168,12 @@ clustering and filtering:
                         with several tracklet batches, sort them by sky rate once so each hypothesis streams only
                         tracklets that can pass its speed pre-selection (same results). auto: on a GPU when the index
                         (12 bytes per tracklet) fits in a quarter of the free RAM (default: auto)
+  --radial {sundman,rk4}
+                        solution of the radial Kepler equation r'' = -GM/r^2 + h^2/r^3 for r(t): sundman (default) is
+                        exact for any window length (Sundman regularisation + Laguerre-Conway iteration); rk4 uses fixed
+                        Runge-Kutta steps (see --rk4-steps) (default: sundman)
+  --rk4-steps auto|N    steps of --radial rk4. auto (default): at most 0.875 days per step over the window (8 for a
+                        14-night window, at least 8); or a fixed number (default: auto)
   --vinf-max KM_S       also admit unbound arrows up to this hyperbolic excess speed [km/s] (v^2 < 2GM/r + vinf^2); 0
                         keeps bound orbits only. For dedicated comet/interstellar-object searches, with a wider
                         --rdot-max (see the Unbound objects guide) (default: 0.0)

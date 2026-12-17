@@ -50,6 +50,85 @@ def radial_state(xp, r0, rdot0, h, dt, nsteps=8):
     return r, v
 
 
+def radial_state_sundman(xp, r0, rdot0, h, dt, iters=60, tol=1e-13):
+    """Exact (r, rdot) at t0+dt of the radial Kepler equation r'' = -GM/r^2 + h^2/r^3, by Sundman regularisation.
+
+    With dt = r ds and the energy E = rdot^2/2 + h^2/(2 r^2) - GM/r, the radial equation becomes the linear
+    oscillator d^2r/ds^2 + beta r = GM with beta = -2E, whose solution with the Stumpff functions
+    c_k(x) of x = beta s^2 is
+
+        r(s) = r0 c0 + r0 rdot0 s c1 + GM s^2 c2,
+        t(s) - t0 = r0 s c1 + r0 rdot0 s^2 c2 + GM s^3 c3,
+
+    valid for all signs of E. The time equation is solved for s by Laguerre-Conway iteration (n = 5; first and
+    second derivatives r(s) and dr/ds) from s = dt/r0, until every update is below `tol` (relative) or after
+    `iters` iterations. The result is exact up to rounding for any dt. Rows that do not converge (relative
+    residual of the time equation above 1e-10) come back as NaN, which callers drop. h enters only through E.
+    """
+    from .propagate import _stumpff, _chi_start
+    with np.errstate(over='ignore', invalid='ignore', divide='ignore'):   # NumPy only; CuPy does not warn
+        dt = xp.asarray(dt, dtype=float)
+        r0 = xp.broadcast_to(xp.asarray(r0, dtype=float), dt.shape)
+        v0 = xp.broadcast_to(xp.asarray(rdot0, dtype=float), dt.shape)
+        h = xp.broadcast_to(xp.asarray(h, dtype=float), dt.shape)
+        beta = 2*GM/r0 - v0*v0 - h*h/(r0*r0)               # -2E
+        sig = r0*v0                                         # dr/ds at s = 0
+        mu1 = GM - beta*r0                                   # d2r/ds2 at s = 0 is mu1
+
+        def terms(s):
+            z = beta*s*s
+            C, S = _stumpff(xp, z)                           # c2, c3
+            c0 = 1 - z*C
+            c1 = 1 - z*S
+            r = r0*c0 + sig*s*c1 + GM*s*s*C
+            T = r0*s*c1 + sig*s*s*C + GM*s*s*s*S - dt
+            rp = sig*c0 + mu1*s*c1                         # dr/ds
+            return T, r, rp
+        # start: s = dt/r0 (good for arcs short compared with the period); for hyperbolic rows also the
+        # logarithmic estimate of Vallado (Algorithm 8) via the universal anomaly chi = sqrt(GM) s, whichever
+        # leaves the smaller residual of the time equation
+        s = dt/r0
+        hyp = beta < -1e-12*GM
+        if bool(hyp.any()):
+            s2 = _chi_start(xp, r0, v0, beta/GM, dt, GM**0.5)/GM**0.5
+            better = hyp & xp.isfinite(s2) & (xp.abs(terms(s2)[0]) < xp.abs(terms(s)[0]))
+            s = xp.where(better, s2, s)
+        n = 5.0
+        for it in range(iters):
+            T, r, rp = terms(s)
+            den = r + xp.sign(r)*xp.sqrt(xp.abs((n - 1)**2*r*r - n*(n - 1)*T*rp))
+            step = n*T/den
+            step = xp.where(xp.isfinite(step), step, 0.0)
+            s = s - step
+            if it >= 1 and (step.size == 0 or float(xp.max(xp.abs(step)/(1.0 + xp.abs(s)))) < tol):
+                break
+        T, r, rp = terms(s)
+        ok = xp.isfinite(r) & xp.isfinite(rp) & (r > 0) & (xp.abs(T) <= 1e-10*(xp.abs(dt) + r0))
+        r = xp.where(ok, r, xp.nan)
+        rdot = xp.where(ok, rp/r, xp.nan)
+    return r, rdot
+
+
+#: smallest step of `radial_state` with method 'rk4' when steps are scaled to the window [day]; 8 steps over
+#: the 7 days of half a 14-night window (error < 1e-8 au on the default hypothesis grid, see the paper)
+RK4_MAX_STEP = 0.875
+
+
+def rk4_steps_for(half_span, minimum=8):
+    """RK4 steps that keep each step at most `RK4_MAX_STEP` days for offsets up to `half_span` days from t_ref."""
+    return max(int(minimum), int(np.ceil(float(half_span)/RK4_MAX_STEP)))
+
+
+def radial_solve(xp, r0, rdot0, h, dt, method='sundman', nsteps=8):
+    """(r, rdot) at t0+dt of the radial Kepler equation: 'sundman' (exact, `radial_state_sundman`) or 'rk4'
+    (`radial_state` with `nsteps` fixed steps)."""
+    if method == 'sundman':
+        return radial_state_sundman(xp, r0, rdot0, h, dt)
+    if method == 'rk4':
+        return radial_state(xp, r0, rdot0, h, dt, nsteps)
+    raise ValueError(f"radial method must be 'sundman' or 'rk4', not {method!r}")
+
+
 def radial_motion(xp, r0, rdot0, h, dt, nsteps=8):
     """r(t0+dt) from the radial Kepler equation (see `radial_state`)."""
     return radial_state(xp, r0, rdot0, h, dt, nsteps)[0]
@@ -82,9 +161,9 @@ def project_from(xp, u, o, t, r_a, rdot_a, t_a, h2, root, light_time=True, lt_it
     return o + rho[..., None]*u, te, rho
 
 
-def project(xp, u, o, t, r0, rdot0, h, tref, root, light_time=True, lt_iter=2):
+def project(xp, u, o, t, r0, rdot0, h, tref, root, light_time=True, lt_iter=2, method='sundman', nsteps=8):
     """Heliocentric position of a detection under hypothesis (r0, rdot0 at tref) and angular momentum h.
     With light_time, the object is placed at its emission time t' = t - rho/c, self-consistently.
     Returns (P, t_emit, rho)."""
-    ra, rda = radial_state(xp, r0, rdot0, h, t - tref)
+    ra, rda = radial_solve(xp, r0, rdot0, h, t - tref, method, nsteps)
     return project_from(xp, u, o, t, ra, rda, t, h*h, root, light_time, lt_iter)

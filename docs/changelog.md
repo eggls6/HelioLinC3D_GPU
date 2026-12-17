@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.8 (2026-12)
+
+- **Exact radial motion by default** (`link --radial sundman|rk4`, `HelioLinC(radial=)`): the radial Kepler equation
+  \(\ddot r = -GM/r^2 + h^2/r^3\) that places detections on the hypothesis sphere is now solved exactly. Sundman
+  regularisation (\(dt = r\,ds\)) turns it into a linear oscillator with closed-form \(r(s)\) and \(t(s)\); the time
+  equation is solved by Laguerre–Conway iteration (`geometry.radial_state_sundman`). Exact for any window length and
+  any orbit type; about the cost of 8 RK4 steps. See "Light time and radial motion".
+- **RK4 option with window-scaled steps** (`--radial rk4 --rk4-steps auto|N`, `HelioLinC(rk4_steps=)`): `auto`
+  keeps each step at most 0.875 days over the window (8 steps for 14 nights as before, 35 for 60 nights). Up to
+  0.3.7 the step count was fixed at 8, which kept r(t) to 1e-6 au only for windows up to about 30 days.
+- Same linkages as 0.3.7 on 14-night windows (synthetic tests; `tests/test_radial.py`, and the strict CuPy stand-in in
+  `tests/test_gpu_path.py`).
+
 ## 0.3.7 (2026-12)
 
 - **Rate index** (`link --rate-index auto|on|off`, `HelioLinC(rate_index=)`): with more tracklets than one batch, the

@@ -181,3 +181,12 @@ def test_rate_index_and_device_arrows_on_gpu_path(monkeypatch, survey, budget):
     assert L.nbatches > 2
     assert _key(L.run(hyps)) == _key(ref)
     assert L._ri is not None and L.stats['streamed'] > 0
+
+
+@pytest.mark.parametrize('radial', ['sundman', 'rk4'])
+def test_radial_methods_on_gpu_path(monkeypatch, survey, radial):
+    """Both radial solutions run on the strict CuPy stand-in and match the CPU."""
+    hyps = hypothesis_grid(1.0, 3.6, 4, 0.01, 3)
+    ref = HelioLinC(survey, backend=Backend(False), radial=radial).run(hyps)
+    B = make_backend(monkeypatch)
+    assert _key(HelioLinC(survey, backend=B, radial=radial).run(hyps)) == _key(ref)

@@ -36,7 +36,9 @@ For each detection, the distance at its own time comes from the radial Kepler eq
 \ddot r = -\frac{GM}{r^2} + \frac{h^2}{r^3}, \qquad r(t_\mathrm{ref}) = r_0,\ \dot r(t_\mathrm{ref}) = \dot r_0 .
 \]
 
-It is integrated with RK4. The specific angular momentum \(h\) starts at the circular value \(\sqrt{GM r_0}\).
+By default it is solved exactly (`--radial sundman`, see [Light time and radial motion](../guide/light-time.md));
+`--radial rk4` integrates it with Runge–Kutta steps instead. The specific angular momentum \(h\) starts at the
+circular value \(\sqrt{GM r_0}\).
 Each arrow then replaces it with its own \(\lvert \mathbf P \times \mathbf v \rvert\), `sc_iter` times. This is the
 *self-consistent hypothesis*: the assumed \(r(t)\) agrees with the orbit that the arrow implies. A fixed
 \(\ddot r\), or none at all, is wrong for NEOs, whose radial acceleration changes quickly.
