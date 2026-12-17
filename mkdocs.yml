@@ -104,6 +104,7 @@ nav:
       - Purity and dense cadence: guide/purity.md
       - Multiple observing stations: guide/multi-station.md
       - "Unbound objects: comets and ISOs": guide/unbound.md
+      - "Outer Solar System: Centaurs, Trojans, TNOs": guide/outer.md
       - Running on a GPU: guide/gpu.md
       - Rolling windows: guide/rolling.md
       - Findability and scoring: guide/findability.md

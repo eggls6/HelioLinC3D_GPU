@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.11 (2026-12)
+
+- **Clustering radius that grows with range** (`link --cr-scale down|range|off`, `HelioLinC(rho_scaled_radius=)`):
+  `down` (default, as before) uses \(c_r \min(1, \rho)\); `range` uses \(c_r\,\rho\), so that the arrows of
+  Centaurs, giant-planet Trojans and TNOs, which spread in proportion to their range, form clusters. With the
+  default radius a synthetic outer-Solar-System search found 0–2 of 40 Plutinos, Neptune Trojans and Kuiper-belt
+  objects; with `--cr-scale range --vinf-max 10` all 40 of every population, with no impure linkages. New guide
+  page "Outer Solar System" with recommended options. `--fixed-radius` still works (same as `--cr-scale off`).
+
 ## 0.3.10 (2026-12)
 
 - **Fix: rate index on windows with 2³¹ or more tracklets.** 0.3.7–0.3.9 stopped with "rate index needs fewer than

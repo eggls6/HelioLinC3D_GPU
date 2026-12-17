@@ -84,7 +84,8 @@ def _work(job):
 def _linker_kwargs(a):
     kw = dict(cr=a.cr, min_samples=a.min_samples, min_nights=a.min_nights, light_time=not a.no_light_time,
               sc_iter=a.sc_iter, roots=tuple(a.roots), mean_state_var_limit=a.var_limit, trim=a.trim,
-              rho_scaled_radius=not a.fixed_radius, cross_station=a.cross_station, max_baseline=a.max_baseline,
+              rho_scaled_radius='off' if a.fixed_radius else a.cr_scale, cross_station=a.cross_station,
+              max_baseline=a.max_baseline,
               tref=a.tref, tscale=a.tscale, split_levels=a.split_levels,
               batch_pairs='auto' if str(a.batch_pairs) == 'auto' else int(float(a.batch_pairs)),
               vinf_max=a.vinf_max*KM_S, rate_index={'on': True, 'off': False}.get(a.rate_index, 'auto'),
@@ -467,7 +468,11 @@ def build_parser():
                    help='also admit unbound arrows up to this hyperbolic excess speed [km/s] (v^2 < 2GM/r + vinf^2); '
                         '0 keeps bound orbits only. For dedicated comet/interstellar-object searches, with a wider '
                         '--rdot-max (see the Unbound objects guide)')
-    g.add_argument('--fixed-radius', action='store_true', help='do not scale the radius with range')
+    g.add_argument('--cr-scale', choices=('down', 'range', 'off'), default='down',
+                   help='scale the clustering radius with the median range rho of each hypothesis: down = cr*min(1, '
+                        'rho) (close objects only), range = cr*rho (also distant objects: Centaurs, giant-planet '
+                        'Trojans, TNOs), off = cr')
+    g.add_argument('--fixed-radius', action='store_true', help='same as --cr-scale off')
     g.add_argument('--tscale', type=float, default=None, help='velocity scale [day]; a quarter of the window if unset')
     g.add_argument('--min-samples', type=int, default=3, help='DBSCAN min_samples')
     g.add_argument('--min-nights', type=int, default=3, help='minimum distinct nights per linkage')

@@ -98,13 +98,14 @@ usage: heliolinc3d-gpu link [-h] [-o OUTPUT] [--r-min R_MIN] [--r-max R_MAX] [--
                             [--tracklet-workers TRACKLET_WORKERS] [--thin-gap THIN_GAP] [--thin-repeats THIN_REPEATS]
                             [--reattach-arcsec REATTACH_ARCSEC] [--cross-station] [--max-baseline MAX_BASELINE]
                             [--rho-floor RHO_FLOOR] [--cr CR] [--rate-index {auto,on,off}] [--radial {sundman,rk4}]
-                            [--rk4-steps auto|N] [--vinf-max KM_S] [--fixed-radius] [--tscale TSCALE]
-                            [--min-samples MIN_SAMPLES] [--min-nights MIN_NIGHTS] [--split-levels SPLIT_LEVELS]
-                            [--trim TRIM] [--var-limit VAR_LIMIT] [--chi2-iters CHI2_ITERS] [--chi2-max CHI2_MAX]
-                            [--chi2-max-3night CHI2_MAX_3NIGHT] [--min-motion ARCSEC_PER_H]
-                            [--min-motion-nsigma MIN_MOTION_NSIGMA] [--keep-overlaps] [--window-nights WINDOW_NIGHTS]
-                            [--step-nights STEP_NIGHTS] [--merge {union,subset,exact,none}] [--merge-chi2 MERGE_CHI2]
-                            [--device {auto,gpu,cpu}] [--workers WORKERS] [--hyp-split auto|N] [--gpus GPUS] [-v]
+                            [--rk4-steps auto|N] [--vinf-max KM_S] [--cr-scale {down,range,off}] [--fixed-radius]
+                            [--tscale TSCALE] [--min-samples MIN_SAMPLES] [--min-nights MIN_NIGHTS]
+                            [--split-levels SPLIT_LEVELS] [--trim TRIM] [--var-limit VAR_LIMIT]
+                            [--chi2-iters CHI2_ITERS] [--chi2-max CHI2_MAX] [--chi2-max-3night CHI2_MAX_3NIGHT]
+                            [--min-motion ARCSEC_PER_H] [--min-motion-nsigma MIN_MOTION_NSIGMA] [--keep-overlaps]
+                            [--window-nights WINDOW_NIGHTS] [--step-nights STEP_NIGHTS]
+                            [--merge {union,subset,exact,none}] [--merge-chi2 MERGE_CHI2] [--device {auto,gpu,cpu}]
+                            [--workers WORKERS] [--hyp-split auto|N] [--gpus GPUS] [-v]
                             [--progress {auto,bar,log,off}] [--progress-interval PROGRESS_INTERVAL]
                             detections
 
@@ -172,14 +173,18 @@ clustering and filtering:
                         (12 bytes per tracklet) fits in a quarter of the free RAM (default: auto)
   --radial {sundman,rk4}
                         solution of the radial Kepler equation r'' = -GM/r^2 + h^2/r^3 for r(t): sundman (default) is
-                        exact for any window length (Sundman regularisation + Laguerre-Conway iteration); rk4 uses fixed
-                        Runge-Kutta steps (see --rk4-steps) (default: sundman)
+                        exact for any window length (Sundman regularisation + Laguerre-Conway iteration); rk4 uses
+                        fixed Runge-Kutta steps (see --rk4-steps) (default: sundman)
   --rk4-steps auto|N    steps of --radial rk4. auto (default): at most 0.875 days per step over the window (8 for a
                         14-night window, at least 8); or a fixed number (default: auto)
   --vinf-max KM_S       also admit unbound arrows up to this hyperbolic excess speed [km/s] (v^2 < 2GM/r + vinf^2); 0
                         keeps bound orbits only. For dedicated comet/interstellar-object searches, with a wider
-                        --rdot-max (see the Unbound objects guide) (default: 0.0)
-  --fixed-radius        do not scale the radius with range
+                        --rdot-max (see the Unbound objects guide)
+  --cr-scale {down,range,off}
+                        scale the clustering radius with the median range rho of each hypothesis: down = cr*min(1,
+                        rho) (close objects only), range = cr*rho (also distant objects: Centaurs, giant-planet
+                        Trojans, TNOs), off = cr (default: down)
+  --fixed-radius        same as --cr-scale off
   --tscale TSCALE       velocity scale [day]; a quarter of the window if unset
   --min-samples MIN_SAMPLES
                         DBSCAN min_samples (default: 3)

@@ -27,6 +27,17 @@ ARROW_PART_BYTES = 64
 RATE_BLOCK = 4096
 
 
+def _radius_scale(mode, rho_med):
+    """Factor applied to `cr` for a hypothesis whose arrows have median topocentric range `rho_med` [au]."""
+    if mode in (False, None, 'off'):
+        return 1.0
+    if mode == 'range':
+        return rho_med
+    if mode in (True, 'down'):
+        return min(1.0, rho_med)
+    raise ValueError(f"rho_scaled_radius must be True/'down', 'range' or False/'off', not {mode!r}")
+
+
 def _index_dtype(n):
     """Smallest of int32/int64 that holds indices 0..n-1."""
     return np.int32 if n < 2**31 else np.int64
@@ -76,7 +87,10 @@ class HelioLinC:
         min_nights: minimum number of distinct nights in a linkage.
         tscale: time scale [days] that converts velocities to positions in the 6-D clustering space.
             Default: a quarter of the observing window.
-        rho_scaled_radius: scale `cr` by min(1, median topocentric range) of each hypothesis.
+        rho_scaled_radius: how `cr` scales with the median topocentric range rho of each hypothesis' arrows.
+            True or 'down' (default): cr * min(1, rho), smaller for close objects only. 'range': cr * rho, also
+            larger for distant objects (Centaurs, Trojans of the giant planets, TNOs), whose arrows spread in
+            proportion to their range. False or 'off': cr.
         light_time: iterate the emission time of every detection.
         sc_iter: self-consistency iterations of each arrow's angular momentum in r(t).
         roots: sphere-intercept roots to test: +1 far, -1 near (both matter only for r < observer distance).
@@ -143,6 +157,7 @@ class HelioLinC:
         half = float(np.max(np.abs(t - self.tref))) if len(t) else 0.0
         self.rk4_steps = ge.rk4_steps_for(half) if rk4_steps in ('auto', None) else int(rk4_steps)
         self.cr, self.min_samples, self.min_nights = cr, min_samples, min_nights
+        _radius_scale(rho_scaled_radius, 1.0)                     # validates the mode
         self.rho_scaled, self.light_time, self.sc_iter, self.roots = rho_scaled_radius, light_time, sc_iter, roots
         self.var_limit, self.trim = mean_state_var_limit, trim
         self.split_levels = split_levels
@@ -499,9 +514,10 @@ class HelioLinC:
             if a is None:
                 continue
             sel, X3, V3, rho = a
-            # rho-scaled clustering radius: cr * min(1, median topocentric range of this hypothesis' arrows)
+            # rho-scaled clustering radius: cr * min(1, median topocentric range of this hypothesis' arrows), or
+            # cr * median range with rho_scaled_radius='range' (distant objects)
             med = float(np.median(rho)) if isinstance(rho, np.ndarray) else float(xp.median(rho))
-            eps = self.cr*(min(1.0, med) if self.rho_scaled else 1.0)
+            eps = self.cr*_radius_scale(self.rho_scaled, med)
             cap = self._arrow_capacity()
             if cap is None or len(sel) <= cap:
                 try:

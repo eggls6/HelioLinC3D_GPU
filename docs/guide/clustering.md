@@ -6,7 +6,7 @@ DBSCAN with radius \(\epsilon\) and `min_samples` finds the clusters.
 | Option | CLI | Default | Meaning |
 | --- | --- | --- | --- |
 | `cr` | `--cr` | 0.002 au | Clustering radius at 1 au topocentric range. |
-| `rho_scaled_radius` | `--fixed-radius` to disable | on | \(\epsilon = c_r \min(1, \operatorname{median}\rho)\) per hypothesis and root. |
+| `rho_scaled_radius` | `--cr-scale down\|range\|off` | `down` | `down`: \(\epsilon = c_r \min(1, \operatorname{median}\rho)\) per hypothesis and root. `range`: \(\epsilon = c_r \operatorname{median}\rho\), for distant objects. `off` (or `--fixed-radius`): \(\epsilon = c_r\). |
 | `tscale` | `--tscale` | window/4 | \(\tau\) in days. It sets how velocities compare with positions. |
 | `min_samples` | `--min-samples` | 3 | Arrows needed for a core point. |
 | `min_nights` | `--min-nights` | 3 | Distinct nights needed in a linkage. |
@@ -18,6 +18,11 @@ An error \(\delta\theta\) in angle becomes a position error \(\rho\,\delta\theta
 arrow is within 0.002 au of its neighbours, whichever object it belongs to. A fixed radius then puts
 everything into one giant cluster. Scaling \(\epsilon\) with the median range of the hypothesis keeps the
 angular tolerance constant.
+
+The same argument holds beyond 1 au: at \(\rho = 40\) au, 0.1″ of noise is 2×10⁻⁵ au per detection, and the arrows
+of one TNO spread over about 0.01 au at \(t_\mathrm{ref}\), five times the default radius. The default `down`
+caps \(\epsilon\) at \(c_r\), which suits the main belt and NEOs; `--cr-scale range` lets it grow with range
+for outer Solar System searches. See [Outer Solar System](outer.md).
 
 Scaling per arrow, by dividing coordinates by \(\rho\), was also tried. It halved the recovery of close NEOs,
 because it distorts the geometry of the cluster.
