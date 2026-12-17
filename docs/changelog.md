@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.12 (2026-12)
+
+- **Tracklet building no longer waits on the main process.** Up to 0.3.11 every worker sent its night's pairs back
+  through one pipe, and the main process sorted (`np.lexsort`) and wrote them one night at a time. On DP2-size nights
+  (hundreds of millions of pairs) that serial step ran at 100% of one core while the other workers sat idle with
+  finished nights, and the main process held the waiting results in memory (over 100 GB seen on 126 nights). Now each
+  worker sorts its own night (one sort of a combined 64-bit key, about 15 times faster than `np.lexsort`) and writes
+  it to a file of its own; the main process only collects the counts and joins the files at the end in 8 threads
+  (`os.copy_file_range`, removing each night file after its copy, so disk use stays near one copy). Nights are handed
+  out largest first, which shortens the tail when there are only somewhat more nights than workers.
+- The tracklet files are byte-for-byte the same as in 0.3.11 for any number of workers (`tests/test_tracklets.py`).
+
 ## 0.3.11 (2026-12)
 
 - **Clustering radius that grows with range** (`link --cr-scale down|range|off`, `HelioLinC(rho_scaled_radius=)`):

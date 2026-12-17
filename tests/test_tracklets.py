@@ -110,3 +110,24 @@ def test_parallel_band_split_matches_memory(tmp_path, monkeypatch):
             w = np.asarray(a.window(n, n)[k])
             assert set(det.night.values[w[:, 0]]) <= {n}
     assert not any(f.startswith('_') for f in os.listdir(tmp_path / 'a'))
+
+
+def test_sort_pairs_matches_lexsort():
+    from heliolinc3d_gpu.tracklets import _sort_pairs
+    rng = np.random.default_rng(3)
+    for lo, hi in [(0, 50), (10**6, 10**6 + 5000), (0, 4_000_000_000)]:      # the last one takes the lexsort path
+        p = rng.integers(lo, hi, size=(20_000, 2))
+        assert np.array_equal(_sort_pairs(p), p[np.lexsort((p[:, 1], p[:, 0]))])
+    assert _sort_pairs(np.zeros((0, 2), np.int64)).shape == (0, 2)
+
+
+def test_store_files_identical_for_any_worker_count(tmp_path):
+    from heliolinc3d_gpu.tracklets import build_store
+    from heliolinc3d_gpu.synthetic import make_synthetic
+    det = make_synthetic(n_mba=40, n_neo=2, false_per_visit=200, seed=4)
+    det = det.sort_values('night', kind='stable').reset_index(drop=True)
+    a = build_store(det, str(tmp_path / 'a'), workers=1)
+    b = build_store(det, str(tmp_path / 'b'), workers=5)
+    assert np.array_equal(np.asarray(a.bands[0]), np.asarray(b.bands[0]))
+    assert np.array_equal(a.ranges[0], b.ranges[0])
+    assert not (tmp_path / 'b' / '_nights').exists()

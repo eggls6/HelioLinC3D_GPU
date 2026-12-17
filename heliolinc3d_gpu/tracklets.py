@@ -304,9 +304,10 @@ def build_store(detections, directory, tracklet_kw=None, cross_station=False, ma
                 rate_bands=1, rate_edges=None, rate_overlap=0.5, callback=None, sample=20_000_000):
     """Build the tracklets of all nights in parallel and write them to `directory` as a `TrackletStore`.
 
-    Nights are written in order as soon as they are done, so memory holds only the nights in flight. With rate
-    bands, the band edges come from the rates of a random sample of up to `sample` tracklets (equal counts per
-    band) or from `rate_edges`; a second pass over the file writes every band's file. `detections` must be
+    Every worker sorts its night and writes it to its own file (largest nights first); the files are joined in
+    night order at the end, so the main process never receives or sorts pairs. With rate bands, the band edges
+    come from the rates of a random sample of up to `sample` tracklets (equal counts per band) or from
+    `rate_edges`; a second pass over the file writes every band's file. `detections` must be
     sorted by night.
     """
     from . import geometry as ge
@@ -328,31 +329,41 @@ def build_store(detections, directory, tracklet_kw=None, cross_station=False, ma
     for k, n in enumerate(nights):
         groups.append((n, np.arange(bounds[k], bounds[k + 1])))
 
-    def jobs():
-        for n, g in groups:
-            yield g, u[g], t[g], st[g], obs[g], kw
-
     if not workers or workers < 0:
         workers = os.cpu_count() or 1
+    # Every worker sorts its night and writes it to a file of its own, returning only the count: the main process
+    # never receives or sorts pairs (up to 0.3.11 it did both for every night, pickled through one pipe, so it ran
+    # at 100% while the workers waited to hand over their results). Largest nights go first (shortest tail).
+    nightdir = os.path.join(directory, '_nights')
+    os.makedirs(nightdir, exist_ok=True)
+    order = sorted(range(len(groups)), key=lambda k: -len(groups[k][1]))
+
+    def jobs():
+        for k in order:
+            g = groups[k][1]
+            yield k, os.path.join(nightdir, f'night_{k}.bin'), g, u[g], t[g], st[g], obs[g], kw
+
     allf = os.path.join(directory, 'pairs_all.bin')
-    counts = []
-    with open(allf, 'wb') as fh:
-        def put(p):
-            p = p[np.lexsort((p[:, 1], p[:, 0]))] if len(p) else np.zeros((0, 2), np.int64)
-            fh.write(np.ascontiguousarray(p, np.int64).tobytes())
-            counts.append(len(p))
+    counts = [0]*len(groups)
+    try:
         if workers > 1 and len(groups) > 1:
             from multiprocessing import get_context
             with get_context('spawn').Pool(min(workers, len(groups))) as pool:
-                for k, p in enumerate(pool.imap(_night_store_job, jobs())):    # ordered: night by night
-                    put(p)
+                for done, (k, m) in enumerate(pool.imap_unordered(_night_file_job, jobs()), 1):
+                    counts[k] = m
                     if callback is not None:
-                        callback(k + 1, len(groups))
+                        callback(done, len(groups))
         else:
-            for k, job in enumerate(jobs()):
-                put(_night_store_job(job))
+            for done, job in enumerate(jobs(), 1):
+                k, m = _night_file_job(job)
+                counts[k] = m
                 if callback is not None:
-                    callback(k + 1, len(groups))
+                    callback(done, len(groups))
+        _concat_nights(allf, [os.path.join(nightdir, f'night_{k}.bin') for k in range(len(groups))], counts,
+                       threads=min(8, workers))
+    finally:
+        import shutil
+        shutil.rmtree(nightdir, ignore_errors=True)
     ends = np.cumsum(counts, dtype=np.int64)
     ranges_all = np.stack([ends - np.asarray(counts, np.int64), ends], 1) if counts else np.zeros((0, 2), np.int64)
     total = int(ends[-1]) if len(ends) else 0
@@ -444,3 +455,72 @@ def _night_store_job(args):
         if len(p):
             out.append(idx[m[p]])
     return np.vstack(out) if out else np.zeros((0, 2), np.int64)
+
+
+def _sort_pairs(p):
+    """Pairs sorted by (first, second) index: one sort of a combined int64 key (several times faster than
+    `np.lexsort` on hundreds of millions of pairs), `np.lexsort` if the key could overflow."""
+    if not len(p):
+        return np.zeros((0, 2), np.int64)
+    p = np.asarray(p, np.int64)
+    lo, hi = int(p.min()), int(p.max())
+    base = hi - lo + 1
+    if base > 3_000_000_000:                         # base**2 must stay below 2**63
+        return np.ascontiguousarray(p[np.lexsort((p[:, 1], p[:, 0]))])
+    key = (p[:, 0] - lo)*base + (p[:, 1] - lo)
+    del p
+    key.sort()
+    out = np.empty((len(key), 2), np.int64)
+    np.divmod(key, base, out=(out[:, 0], out[:, 1]))
+    out += lo
+    return out
+
+
+def _night_file_job(args):
+    """Pairs of one night (`_night_store_job`), sorted, written to `path`; returns (night number, count)."""
+    k, path, *job = args
+    p = _sort_pairs(_night_store_job(tuple(job)))
+    with open(path, 'wb') as fh:
+        p.tofile(fh)
+    return k, len(p)
+
+
+def _copy_into(src, dst, offset, nbytes):
+    """Copy file `src` (nbytes) to byte `offset` of the existing file `dst`, then remove `src`. In-kernel
+    (`os.copy_file_range`) where available."""
+    with open(src, 'rb') as fi, open(dst, 'r+b') as fo:
+        done = 0
+        if hasattr(os, 'copy_file_range'):
+            try:
+                while done < nbytes:
+                    n = os.copy_file_range(fi.fileno(), fo.fileno(), nbytes - done, done, offset + done)
+                    if n <= 0:
+                        break
+                    done += n
+            except OSError:
+                pass
+        while done < nbytes:                           # fallback, or the rest after a short copy
+            fi.seek(done)
+            buf = fi.read(min(1 << 26, nbytes - done))
+            if not buf:
+                raise IOError(f'{src} is shorter than expected')
+            os.pwrite(fo.fileno(), buf, offset + done)
+            done += len(buf)
+    os.remove(src)
+
+
+def _concat_nights(dst, files, counts, threads=8):
+    """Concatenate the night files (int64 pairs, `counts` each) in order into `dst`, `threads` copies at once,
+    removing each night file after its copy (disk use stays near one copy of the tracklets)."""
+    sizes = np.asarray(counts, np.int64)*16
+    offs = np.cumsum(sizes) - sizes
+    with open(dst, 'wb') as fh:
+        fh.truncate(int(sizes.sum()))
+    jobs = [(f, dst, int(o), int(n)) for f, o, n in zip(files, offs, sizes) if n]
+    if threads > 1 and len(jobs) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(threads) as ex:
+            list(ex.map(lambda a: _copy_into(*a), jobs))
+    else:
+        for a in jobs:
+            _copy_into(*a)
