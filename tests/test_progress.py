@@ -90,3 +90,19 @@ def test_cli_progress(survey, tmp_path, capsys):
     assert 'hypotheses: 9/9' in err and 'chi2 fit' in err
     main(['link', str(p), '-o', str(tmp_path / 'b.csv'), '--n-r', '3', '--n-rdot', '3', '--progress', 'off'])
     assert capsys.readouterr().err == ''
+
+
+def test_worker_pool_reports_running_windows(capsys, monkeypatch):
+    """Windows on a process pool (as with several GPUs) report their hypotheses, so the ETA moves inside windows."""
+    import heliolinc3d_gpu as hg
+    import importlib
+    ro = importlib.import_module('heliolinc3d_gpu.rolling')       # the package exports the function rolling
+    monkeypatch.setattr(ro, '_POLL', 0.05)
+    df = hg.make_synthetic(n_mba=20, n_neo=0, nights=(0, 1, 3, 5, 7, 9, 11, 13), false_per_visit=20, seed=4)
+    df['night'] = np.floor(df.time - df.time.min() + 0.5).astype(int)
+    hyps = hg.hypothesis_grid(1.8, 3.6, 6, 0.006, 3)
+    ref = hg.rolling(df, 10, 4, hyps, merge='none', workers=1)
+    res = hg.rolling(df, 10, 4, hyps, merge='none', workers=2, hyp_split=1, progress='log', progress_interval=0)
+    err = capsys.readouterr().err
+    assert 'running nights' in err and 'hyp ' in err
+    assert len(res) == len(ref)

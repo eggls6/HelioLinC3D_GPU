@@ -75,7 +75,7 @@ The stages are:
 | --- | --- | --- |
 | `hypotheses` | hypotheses of one window | with `--workers N`, finished hypotheses from all processes |
 | `chi2 fit` | fit iterations | the ETA is an upper bound: clusters leave as they converge, and the fit stops when none is left ("still improving") |
-| `windows` | rolling windows | in one process (always on a GPU) it also counts hypotheses and fit iterations inside the current window, so the fraction moves within a window; with `--workers N` it counts finished windows, or finished hypothesis chunks and fits when windows are split |
+| `windows` | rolling windows | in one process (always on a GPU) it also counts hypotheses and fit iterations inside the current window, so the fraction moves within a window; with `--workers N` or several GPUs it adds the done fraction of every running window, reported by the worker processes after each hypothesis and fit iteration (`running nights ...: hyp k/n`), so the ETA moves long before the first window finishes |
 | `union refit` | fit iterations | joining overlapping arcs after the windows |
 
 `--progress bar|log|off` forces a style, and `--progress-interval S` sets the seconds between lines in log mode.

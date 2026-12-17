@@ -290,14 +290,18 @@ def load_shared(directory):
 _COLS = None
 _PAIRS = None
 _USE_GPU = False
+_PQ = None
+_POLL = 5.0                     # seconds between progress refreshes while waiting for windows from a pool
 
 
-def _init(shared_dir, devq=None, use_gpu=False):
-    """Pool worker setup: memory-mapped detections and tracklet store; with `devq`, take one GPU id and use it."""
-    global _COLS, _PAIRS, _USE_GPU
+def _init(shared_dir, devq=None, use_gpu=False, progq=None):
+    """Pool worker setup: memory-mapped detections and tracklet store; with `devq`, take one GPU id and use it;
+    with `progq`, report every finished hypothesis and fit iteration of a window to the main process."""
+    global _COLS, _PAIRS, _USE_GPU, _PQ
     _COLS, _ = load_shared(shared_dir)
     _PAIRS = TrackletStore.open(shared_dir)
     _USE_GPU = use_gpu
+    _PQ = progq
     if devq is not None:
         from .backend import use_device
         use_device(devq.get())
@@ -314,8 +318,12 @@ def _run_window(args):
     if sub.night.nunique() < kw.get('min_nights', 3):
         return pd.DataFrame()
     bands = _PAIRS.window(start, start + window_nights - 1)
+    cb = None
+    if _PQ is not None:
+        def cb(stage, done, total, info):
+            _PQ.put((start, stage, done, total, info))
     return _link_bands(sub, bands, r0, None, start, window_nights, hyps, Backend(_USE_GPU), chi2_iters, chi2_max,
-                       None, kw)
+                       cb, kw)
 
 
 _LC = {}
@@ -460,7 +468,7 @@ def _rolling(detections, pairs, starts, hyps, window_nights, chi2_iters, chi2_ma
             head = f'window {n + 1}/{len(starts)} nights {s}-{s + window_nights - 1}'
 
             def cb(stage, done, total, info, n=n, head=head):
-                frac = 0.9*done/total if stage == 'hypotheses' else 0.9 + 0.1*done/total
+                frac = window_fraction(stage, done, total)
                 what = f'hyp {done}/{total}, {info}' if stage == 'hypotheses' else info
                 bar.update(n + frac, f'{head}: {what}; {nlink} linkages so far')
             results.append(link_window(detections, s, window_nights, hyps, B, chi2_iters, chi2_max,
@@ -484,19 +492,68 @@ def _rolling(detections, pairs, starts, hyps, window_nights, chi2_iters, chi2_ma
             nproc, devq, what = workers, None, f'{workers} processes'
         print(f'windows spread over {what}', flush=True)
         shared = share_arrays(detections, (), pairs.directory)       # detection columns next to the tracklets
-        with ctx.Pool(nproc, initializer=_init, initargs=(shared, devq, multi_gpu)) as pool:
-            results = []
-            for n, r in enumerate(pool.imap(_run_window, jobs)):
-                results.append(r)
-                nlink += len(r)
-                bar.update(n + 1, f'{nlink} linkages so far ({what})')
-                if verbose:
-                    bar.write(f'window {n + 1}/{len(starts)}: {len(r)} linkages, {time.time() - t0:.0f}s')
+        progq = ctx.Queue() if bar.enabled else None
+        with ctx.Pool(nproc, initializer=_init, initargs=(shared, devq, multi_gpu, progq)) as pool:
+            results = _collect_windows(pool.imap(_run_window, jobs), starts, window_nights, progq, bar, what, verbose,
+                                       t0)
     bar.close()
     if merge == 'union':
         df = merge_windows(results, 'subset', merge_chi2)
         return union_refit(detections, df, merge_chi2, chi2_iters, B, progress, progress_interval)
     return merge_windows(results, merge, merge_chi2)
+
+
+def window_fraction(stage, done, total):
+    """Fraction of a window done after `done` of `total` steps of `stage` ('hypotheses': 90%, 'chi2': 10%)."""
+    total = max(total, 1)
+    return 0.9*done/total if stage == 'hypotheses' else 0.9 + 0.1*done/total
+
+
+def _collect_windows(it, starts, window_nights, progq, bar, what, verbose, t0):
+    """Window results from the pool iterator `it`, in window order. While waiting, read the workers' per-hypothesis
+    reports from `progq` and show finished windows plus the done fraction of every running window, so the ETA
+    moves from the first hypotheses on, not only when a window finishes."""
+    from multiprocessing import TimeoutError as MPTimeout
+    from queue import Empty
+    results, active, finished, nlink = [], {}, set(), 0
+
+    def drain():
+        if progq is None:
+            return
+        while True:
+            try:
+                s, stage, done, total, info = progq.get_nowait()
+            except Empty:
+                return
+            except (EOFError, OSError):
+                return
+            if s in finished:                       # a late report of a window already collected
+                continue
+            active[s] = (window_fraction(stage, done, total),
+                         f'hyp {done}/{total}' if stage == 'hypotheses' else 'chi2 fit')
+
+    def show(force=False):
+        run = ', '.join(f'{s}-{s + window_nights - 1}: {txt}' for s, (_, txt) in sorted(active.items()))
+        bar.update(len(results) + sum(f for f, _ in active.values()),
+                   f'{len(results)}/{len(starts)} windows done, {nlink} linkages so far ({what})'
+                   + (f'; running nights {run}' if run else ''), force=force)
+
+    while len(results) < len(starts):
+        try:
+            r = it.next(timeout=_POLL)
+        except MPTimeout:
+            drain()
+            show()
+            continue
+        drain()
+        finished.add(starts[len(results)])
+        active.pop(starts[len(results)], None)
+        results.append(r)
+        nlink += len(r)
+        show(force=bar.mode == 'bar')
+        if verbose:
+            bar.write(f'window {len(results)}/{len(starts)}: {len(r)} linkages, {time.time() - t0:.0f}s')
+    return results
 
 
 def _rolling_split(detections, pairs, starts, hyps, window_nights, chi2_iters, chi2_max, workers, verbose, bar, t0,

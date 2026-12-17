@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.5 (2026-12)
+
+- **Progress and ETA inside windows on several GPUs or CPU processes.** When whole windows run on a process pool
+  (`--gpus 0,1` or `--workers N`), the progress line used to move only when a window finished, which on DP2 means
+  hours without an ETA. The worker processes now report every finished hypothesis and fit iteration to the main
+  process through a queue, and the `windows` line shows finished windows plus the done fraction of every running
+  window, e.g. `3/16 windows done, ...; running nights 60890-60903: hyp 57/180, 60891-60904: hyp 55/180`. It refreshes
+  every 5 s and prints per `--progress-interval` in log mode. Results are unchanged. Test in `tests/test_progress.py`.
+
 ## 0.3.4 (2026-12)
 
 - **Dedicated searches for unbound objects** (comets, interstellar objects). New option `link --vinf-max KM_S`
