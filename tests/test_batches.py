@@ -24,3 +24,18 @@ def test_batched_tracklets_give_same_linkages():
 
 def test_auto_batch_on_cpu():
     assert auto_batch_pairs(Backend(False)) == 10_000_000
+
+
+def test_one_pass_for_both_roots_keeps_candidate_order(monkeypatch, capsys):
+    """Several batches: both roots come from one pass over the batches, with the same candidates in the same order
+    as a single batch; HELIOLINC_PROFILE prints one line per hypothesis."""
+    monkeypatch.setenv('HELIOLINC_PROFILE', '1')
+    det = make_synthetic(n_mba=40, n_neo=4, false_per_visit=50, seed=6)
+    full = HelioLinC(det, backend=Backend(False), batch_pairs=0)
+    small = HelioLinC(det, backend=Backend(False), batch_pairs=53)
+    for h in ((1.4, -0.004), (2.5, 0.0)):
+        a, b = full.link_hypothesis(*h), small.link_hypothesis(*h)
+        assert [c[0].tolist() for c in a] == [c[0].tolist() for c in b] and len(a) > 0
+    err = capsys.readouterr().err
+    assert err.count('[profile]') == 4 and 'waiting for host reads' in err
+    assert small.stats['t_batches'] > 0

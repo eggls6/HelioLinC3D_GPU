@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.6 (2026-12)
+
+- **Fewer transfers with many tracklet batches** (GPU runs whose windows hold more tracklets than one batch, such as
+  DP2 with about 3 billion tracklets per 14-night window and ~6 million per batch):
+    - Both sphere roots now come from one pass over the batches. Before, `link_hypothesis` streamed every batch
+      from the memory-mapped store to the GPU once per root, so each hypothesis read and sent the window's tracklets
+      twice. Same arrows in the same order (test in `tests/test_batches.py`).
+    - The host read of the next batch (memory-mapped slice, offset, contiguous index arrays) runs in a helper
+      thread while the GPU works on the current batch.
+    - With a single batch nothing changes (the roots still run one after another, to keep device memory low).
+- `HELIOLINC_PROFILE=1` prints one line per hypothesis with the time spent in tracklet batches, waiting for host
+  reads, and clustering (`stats['t_batches']`, `stats['t_wait_host']`). See "Running on a GPU".
+
 ## 0.3.5 (2026-12)
 
 - **Progress and ETA inside windows on several GPUs or CPU processes.** When whole windows run on a process pool

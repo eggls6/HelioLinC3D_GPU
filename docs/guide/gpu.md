@@ -122,3 +122,22 @@ pickle.dump(cands, open(f'cands_{k}.pkl', 'wb'))
 all_cands = sum((pickle.load(open(f'cands_{k}.pkl', 'rb')) for k in range(n)), [])
 result = L.finalize(hg.HelioLinC.merge(all_cands))
 ```
+
+## Where the time goes with many tracklet batches
+
+When a window has more tracklets than one GPU batch (`GPU batches of at most ... tracklets per hypothesis` in the
+log), every hypothesis streams all of the window's tracklets from the memory-mapped store to the GPU, batch by
+batch, and the admitted arrows go back to host memory. Since 0.3.6 both sphere roots share one pass over the
+batches (before, each root read and sent every batch again), and the host read of the next batch runs in a helper
+thread while the GPU works on the current one. Results are unchanged.
+
+To see the split on your data, set `HELIOLINC_PROFILE=1`. Every hypothesis then prints one line on stderr
+(the numbers here only illustrate the format):
+
+```text
+[profile] r=2.296 rdot=+0 : 412.3s total, 380.1s in 531 tracklet batches (of which 260.4s waiting for host reads), 32.2s clustering; 8123 clusters
+```
+
+Much time "waiting for host reads" means the GPU is starved by the disk or page cache (put `TMPDIR` on a fast local
+disk, and keep enough free RAM for the window's tracklets to stay in the page cache). Most time in batches but little
+waiting means the transfers and the per-batch GPU work dominate.

@@ -1,6 +1,7 @@
 """HelioLinC (r, rdot) linker with pair-once tracklets, both sphere roots, light-time, self-consistent
 radial motion, admissible-region pruning, rho-scaled clustering, mean-state filtering and chi^2 ranking.
 All per-hypothesis work runs on the array backend (CuPy on GPU, NumPy otherwise)."""
+import os
 import time
 import numpy as np
 import pandas as pd
@@ -127,8 +128,12 @@ class HelioLinC:
         self.batch = int(batch_pairs) if batch_pairs and batch_pairs < len(p) else max(len(p), 1)
         self.nbatches = -(-len(p)//self.batch) if len(p) else 0
         self._dev = self._pair_batch(0, len(p)) if self.nbatches == 1 else None   # one batch: keep on device
-        self.stats = dict(arrows_eval=0, arrows_adm=0, t_hyp=0.0, splits=0, tiles=0, skipped=0)
+        self.stats = dict(arrows_eval=0, arrows_adm=0, t_hyp=0.0, splits=0, tiles=0, skipped=0, t_wait_host=0.0,
+                          t_batches=0.0)
         self.max_arrows = None          # arrows clustered at once on the GPU; None: from free memory
+        # HELIOLINC_PROFILE=1: one line per hypothesis on stderr with the time in tracklet batches, in waiting
+        # for host reads and in clustering
+        self.profile = os.environ.get('HELIOLINC_PROFILE', '') not in ('', '0')
 
     # ---------------------------------------------------------------------------------------------
     def _p(self, idx):
@@ -138,49 +143,91 @@ class HelioLinC:
 
     def _pair_batch(self, s, e):
         """Device arrays of tracklets s..e-1: first and second detection, time gap, chord, observer baseline."""
-        xp = self.xp
+        return self._device_batch(*self._host_batch(s, e))
+
+    def _host_batch(self, s, e):
+        """Tracklets s..e-1 as two contiguous host index arrays (memory-mapped read; runs in a helper thread)."""
         q = self._p(slice(s, e))
-        pi, pj = xp.asarray(q[:, 0]), xp.asarray(q[:, 1])
+        return np.ascontiguousarray(q[:, 0]), np.ascontiguousarray(q[:, 1])
+
+    def _device_batch(self, qi, qj):
+        """Device pair arrays of one batch from host index arrays (see `_pair_batch`)."""
+        xp = self.xp
+        pi, pj = xp.asarray(qi), xp.asarray(qj)
         pdt = self.t[pj] - self.t[pi]
         chord = xp.sqrt(xp.sum((self.u[pj] - self.u[pi])**2, axis=1))
         base = xp.sqrt(xp.sum((self.o[pj] - self.o[pi])**2, axis=1))
         return pi, pj, pdt, chord, base
 
+    def _batches(self):
+        """Device pair arrays of every batch, (start, arrays). With several batches the host read of the next
+        batch runs in a helper thread while the device works on the current one."""
+        if self._dev is not None:
+            yield 0, self._dev
+            return
+        from concurrent.futures import ThreadPoolExecutor
+        n = len(self.p_host)
+        with ThreadPoolExecutor(1) as ex:
+            fut = ex.submit(self._host_batch, 0, min(self.batch, n))
+            for b in range(self.nbatches):
+                s = b*self.batch
+                t0 = time.time()
+                qi, qj = fut.result()
+                self.stats['t_wait_host'] += time.time() - t0
+                if b + 1 < self.nbatches:
+                    fut = ex.submit(self._host_batch, s + self.batch, min(s + 2*self.batch, n))
+                yield s, self._device_batch(qi, qj)
+
     def _arrows(self, r0, rdot0, root):
         """Admissible arrows of one hypothesis and root, propagated to tref, over all tracklet batches."""
+        return self._arrows_roots(r0, rdot0, (root,))[root]
+
+    def _arrows_roots(self, r0, rdot0, roots):
+        """Admissible arrows of one hypothesis for each of `roots` ({root: (sel, X3, V3, rho) or None}), in one
+        pass over the tracklet batches, so that every batch is read and sent to the device once per hypothesis,
+        not once per root. Same arrows, in the same order, as one pass per root."""
         xp = self.xp
         u, o, t, tref = self.u, self.o, self.t, self.tref
         GMr = (GM*r0)**0.5                                          # circular angular momentum
         # radial state of the hypothesis at every detection time, once (circular h)
         rr, rd = ge.radial_state(xp, r0, rdot0, GMr, t - tref)
-        rho = ge.sphere_intercept(xp, u, o, rr, root)
-        if not bool(xp.isfinite(rho).any()):
-            return None
-        # exact, hypothesis-specific superset cut on the one-time tracklets (pair-once banding)
-        rho_min = 0.9*float(xp.nanmin(rho)); r_min = 0.9*float(xp.nanmin(rr))
-        vesc = (2*GM/max(r_min, 0.05) + self.vinf2)**0.5
-        parts = []
-        for b in range(self.nbatches):
-            s = b*self.batch
-            pi, pj, pdt, chord, base = self._dev if self._dev is not None else self._pair_batch(s, s + self.batch)
-            sel = xp.nonzero(chord*rho_min <= vesc*pdt + base)[0]
-            self.stats['arrows_eval'] += int(sel.size)
-            if sel.size == 0:
+        out = {root: None for root in roots}
+        cut = {}
+        for root in roots:
+            rho = ge.sphere_intercept(xp, u, o, rr, root)
+            if not bool(xp.isfinite(rho).any()):
                 continue
-            a = self._arrow_batch(pi[sel], pj[sel], rr, rd, r0, rdot0, GMr, root)
-            if a is not None:
-                k, xpp, vpp, rk = a
-                parts.append((sel[k] + s, xpp, vpp, rk))
-            if self._dev is None and self.B.gpu and parts:      # several batches: keep arrows in host memory
-                parts[-1] = tuple(self.B.host(q) for q in parts[-1])
-        n = sum(int(q[0].size) for q in parts)
-        self.stats['arrows_adm'] += n
-        if n < self.min_samples:
-            return None
-        if len(parts) == 1:
-            return parts[0]
-        cat = np.concatenate if isinstance(parts[0][0], np.ndarray) else xp.concatenate
-        return tuple(cat([q[c] for q in parts]) for c in range(4))
+            # exact, hypothesis-specific superset cut on the one-time tracklets (pair-once banding)
+            rho_min = 0.9*float(xp.nanmin(rho)); r_min = 0.9*float(xp.nanmin(rr))
+            cut[root] = (rho_min, (2*GM/max(r_min, 0.05) + self.vinf2)**0.5)
+        if not cut:
+            return out
+        parts = {root: [] for root in cut}
+        t0 = time.time()
+        for s, (pi, pj, pdt, chord, base) in self._batches():
+            for root, (rho_min, vesc) in cut.items():
+                sel = xp.nonzero(chord*rho_min <= vesc*pdt + base)[0]
+                self.stats['arrows_eval'] += int(sel.size)
+                if sel.size == 0:
+                    continue
+                a = self._arrow_batch(pi[sel], pj[sel], rr, rd, r0, rdot0, GMr, root)
+                if a is not None:
+                    k, xpp, vpp, rk = a
+                    parts[root].append((sel[k] + s, xpp, vpp, rk))
+                    if self._dev is None and self.B.gpu:          # several batches: keep arrows in host memory
+                        parts[root][-1] = tuple(self.B.host(q) for q in parts[root][-1])
+        self.stats['t_batches'] += time.time() - t0
+        for root, ps in parts.items():
+            n = sum(int(q[0].size) for q in ps)
+            self.stats['arrows_adm'] += n
+            if n < self.min_samples:
+                continue
+            if len(ps) == 1:
+                out[root] = ps[0]
+                continue
+            cat = np.concatenate if isinstance(ps[0][0], np.ndarray) else xp.concatenate
+            out[root] = tuple(cat([q[c] for q in ps]) for c in range(4))
+        return out
 
     def _arrow_batch(self, i, j, rr, rd, r0, rdot0, GMr, root):
         """Arrows of the tracklets (i, j): indices into the batch of the admissible ones, their state at tref and
@@ -274,8 +321,13 @@ class HelioLinC:
         """
         xp = self.xp
         out = []
+        t0, w0, b0 = time.time(), self.stats['t_wait_host'], self.stats['t_batches']
+        # several batches: one pass over them for both roots (each batch read and sent once); arrows are on the host
+        # then. One batch stays on the device anyway: one root at a time keeps less device memory in use.
+        multi = self._dev is None and self.nbatches > 1
+        arrows = self._arrows_roots(r0, rdot0, self.roots) if multi else {}
         for root in self.roots:
-            a = self._arrows(r0, rdot0, root)
+            a = arrows.pop(root) if multi else self._arrows(r0, rdot0, root)
             if a is None:
                 continue
             sel, X3, V3, rho = a
@@ -294,6 +346,13 @@ class HelioLinC:
             del sel, X3, V3, rho, a
             self._free_device()
             out.extend(self._cluster_tiled(*h, eps, r0, rdot0, root, cap, 0))
+        if self.profile:
+            import sys
+            tb = self.stats['t_batches'] - b0
+            print(f'[profile] r={r0:.4g} rdot={rdot0:+.4g}: {time.time() - t0:.1f}s total, {tb:.1f}s in '
+                  f'{self.nbatches} tracklet batches (of which {self.stats["t_wait_host"] - w0:.1f}s waiting for '
+                  f'host reads), {time.time() - t0 - tb:.1f}s clustering; {len(out)} clusters', file=sys.stderr,
+                  flush=True)
         return out
 
     def _free_device(self):
