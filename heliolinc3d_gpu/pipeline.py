@@ -89,6 +89,23 @@ def _signature(L, names):
     return h.hexdigest()
 
 
+def _empty(out, n_all, a, times, t0, log):
+    """No linkage to fit (none found, or none below --chi2-max): empty report files and a summary, no find_orb."""
+    cols = ['trkSub', 'class', 'known_name', 'known_source', 'n_obs', 'n_nights', 'chi2_red', 'obsIds']
+    rep = pd.DataFrame({c: pd.Series(dtype=object) for c in cols})
+    rep.to_csv(os.path.join(out, 'report.csv'), index=False)
+    for k in ('known', 'new', 'rejected'):
+        rep[cols[:-1]].to_csv(os.path.join(out, f'{k}.csv'), index=False)
+    summ = {'version': __version__, 'linkages': n_all, 'fitted': 0, 'chi2_max': a.chi2_max,
+            'classes': {k: 0 for k in ('known', 'new', 'known_bad_fit', 'uncertain', 'rejected')}, 'fo_reasons': {},
+            'seconds': {k: round(v, 1) for k, v in times.items()}}
+    with open(os.path.join(out, 'summary.json'), 'w') as f:
+        json.dump(summ, f, indent=1)
+    log(f'no linkages to fit; wrote empty {out}/report.csv, known.csv, new.csv, rejected.csv and summary.json '
+        f'({time.time() - t0:.0f} s)')
+    return rep, summ
+
+
 def _done(path, step, redo):
     return os.path.exists(path) and step not in redo
 
@@ -141,6 +158,8 @@ def run(a, log=print, fetch=None):
         L = L[L.chi2_red < a.chi2_max].reset_index(drop=True)
     log(f'{n_all} linkages, {len(L)} with chi2_red < {a.chi2_max}')
     names = [ades.trksub(a.trksub_prefix, a.trksub_start + k) for k in range(len(L))]
+    if not len(L):
+        return _empty(out, n_all, a, times, t0, log)
 
     # 3. find_orb. Finished fits in find_orb/out/ are reused while the linkages and trkSubs stay the same.
     fo_dir = os.path.join(out, 'find_orb')

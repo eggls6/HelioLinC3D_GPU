@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.14 (2026-12)
+
+- **Fix: `pipeline` crashed when linking found nothing** (`AttributeError: 'DataFrame' object has no attribute
+  'obsIds'`, seen on the DP2 inner-Earth-object run). With no linkage, or none below `--chi2-max`, the pipeline now
+  skips find_orb and identification and writes empty `report.csv`, `known.csv`, `new.csv`, `rejected.csv` and a
+  `summary.json` with zero counts (`tests/test_findorb.py`).
+
 ## 0.3.13 (2026-12)
 
 - **`link --rho-min AU`** (`HelioLinC(rho_min=)`, default 0 = off): drops arrows with a detection closer than

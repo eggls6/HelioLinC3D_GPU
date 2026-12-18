@@ -154,3 +154,20 @@ def test_pipeline_offline(tmp_path, monkeypatch):
                                    '--max-rms', '2', '--no-identify', '--redo', 'identify'])
     rep, summ = pipeline.run(a, log=lambda s: None)
     assert list(rep['class']) == ['new', 'new']
+
+
+def test_pipeline_no_linkages(tmp_path):
+    """0 linkages (as written by link when nothing is found): empty reports, no find_orb, no crash."""
+    det = _det()
+    det_path = str(tmp_path / 'det.parquet')
+    det.drop(columns='obj').to_parquet(det_path)
+    out = tmp_path / 'run'
+    out.mkdir()
+    pd.DataFrame().to_parquet(out / 'linkages.parquet')
+    a = build_parser().parse_args(['pipeline', '--detections', det_path, '-o', str(out), '--fo', '/nonexistent/fo',
+                                   '--no-install'])
+    rep, summ = pipeline.run(a, log=lambda s: None)
+    assert len(rep) == 0 and summ['linkages'] == 0 and summ['fitted'] == 0
+    for f in ('report.csv', 'known.csv', 'new.csv', 'rejected.csv', 'summary.json'):
+        assert (out / f).exists()
+    assert len(pd.read_csv(out / 'report.csv')) == 0
