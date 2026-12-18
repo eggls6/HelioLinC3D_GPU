@@ -129,6 +129,11 @@ class HelioLinC:
         rk4_steps: steps of the 'rk4' solution. 'auto' (default): at most `geometry.RK4_MAX_STEP` (0.875) days per
             step over the largest offset of a detection from tref, and at least 8 (8 steps for a 14-night window;
             more for longer windows). An integer fixes the number.
+        rho_min: smallest topocentric range [au] of either detection of an arrow (default 0: no limit). When a
+            hypothesis sphere passes through the observer (r(t) crossing the observer's heliocentric distance
+            during the window), detections near opposition land at ranges of a few hundredths of an au, where
+            almost every false tracklet looks like a slow bound object and clustering becomes very expensive.
+            0.02 au (about 8 lunar distances) removes that cost and only loses objects closer than that.
     """
 
     def __init__(self, detections, backend=None, cr=0.002, min_samples=3, min_nights=3, tscale=None,
@@ -136,7 +141,7 @@ class HelioLinC:
                  mean_state_var_limit=None, trim=0.25, tracklet_kw=None, cross_station=False,
                  max_baseline=0.0, tref=None, split_levels=3, tracklets=None, tracklet_workers=1,
                  batch_pairs='auto', tracklet_offset=0, vinf_max=0.0, rate_index='auto', radial='sundman',
-                 rk4_steps='auto'):
+                 rk4_steps='auto', rho_min=0.0):
         self.B = backend or Backend()
         xp = self.xp = self.B.xp
         d = detections.reset_index(drop=True)
@@ -163,6 +168,7 @@ class HelioLinC:
         self.split_levels = split_levels
         # admissible heliocentric speed: v^2 < 2 GM / r + vinf_max^2 (0: bound orbits only)
         self.vinf2 = float(vinf_max)**2
+        self.rho_min = float(rho_min or 0.0)
         # exposure id per detection: same station and same time to 0.1 s
         self.expo = np.unique(np.stack([st, np.round(d.time.values*864000).astype(np.int64)], 1), axis=0,
                               return_inverse=True)[1].ravel()
@@ -363,7 +369,7 @@ class HelioLinC:
             if not bool(xp.isfinite(rho).any()):
                 continue
             # exact, hypothesis-specific superset cut on the one-time tracklets (pair-once banding)
-            rho_min = 0.9*float(xp.nanmin(rho)); r_min = 0.9*float(xp.nanmin(rr))
+            rho_min = max(0.9*float(xp.nanmin(rho)), self.rho_min); r_min = 0.9*float(xp.nanmin(rr))
             cut[root] = (rho_min, (2*GM/max(r_min, 0.05) + self.vinf2)**0.5)
         if not cut:
             return out
@@ -421,7 +427,7 @@ class HelioLinC:
         # iteration 0: circular h, radial states taken from the per-detection solution
         h2 = GMr*GMr
         Pi, tei, rhoi = ge.project_from(xp, ui, oi, ti, rr[i], rd[i], ti, h2, root, lt)
-        Pj, tej, _ = ge.project_from(xp, uj, oj, tj, rr[j], rd[j], tj, h2, root, lt)
+        Pj, tej, rhoj = ge.project_from(xp, uj, oj, tj, rr[j], rd[j], tj, h2, root, lt)
         v = (Pj - Pi)/(tej - tei)[:, None]
         for it in range(self.sc_iter):
             # self-consistency: angular momentum implied by the arrow itself; one RK4 per arrow,
@@ -431,11 +437,13 @@ class HelioLinC:
             ra, rda = ge.radial_solve(xp, r0, rdot0, h, ti - tref, self.radial, self.rk4_steps)
             h2 = h*h
             Pi, tei, rhoi = ge.project_from(xp, ui, oi, ti, ra, rda, ti, h2, root, lt)
-            Pj, tej, _ = ge.project_from(xp, uj, oj, tj, ra, rda, ti, h2, root, lt)
+            Pj, tej, rhoj = ge.project_from(xp, uj, oj, tj, ra, rda, ti, h2, root, lt)
             v = (Pj - Pi)/(tej - tei)[:, None]
         rP = xp.sqrt(xp.sum(Pi*Pi, axis=1))
         ok = xp.isfinite(rP) & xp.isfinite(v).all(axis=1)
         ok &= xp.sum(v*v, axis=1) < 2*GM/xp.where(ok, rP, 1.0) + self.vinf2   # admissible: bound (+ vinf_max)
+        if self.rho_min > 0:                                    # both detections at least rho_min from the observer
+            ok &= (rhoi >= self.rho_min) & (rhoj >= self.rho_min)
         k = xp.nonzero(ok)[0]
         if k.size == 0:
             return None

@@ -103,6 +103,13 @@ def test_linker_on_gpu_path_matches_cpu(monkeypatch, survey):
     assert _key(res) == _key(ref)
 
 
+def test_rho_min_on_gpu_path(monkeypatch, survey):
+    hyps = hypothesis_grid(0.9, 1.1, 3, 0.02, 3)
+    ref = HelioLinC(survey, backend=Backend(False), rho_min=0.05, batch_pairs=50).run(hyps)
+    res = HelioLinC(survey, backend=make_backend(monkeypatch), rho_min=0.05, batch_pairs=50).run(hyps)
+    assert _key(res) == _key(ref)
+
+
 def test_batched_pairs_on_gpu_path(monkeypatch, survey):
     hyps = hypothesis_grid(1.0, 3.6, 6, 0.01, 3)
     ref = HelioLinC(survey, backend=Backend(False), batch_pairs=0).run(hyps)
@@ -119,7 +126,7 @@ def test_rolling_on_gpu_path(monkeypatch, survey):
     assert _key(res) == _key(ref)
 
 
-@pytest.mark.parametrize('extra', [[], ['--window-nights', '4', '--step-nights', '2']])
+@pytest.mark.parametrize('extra', [[], ['--window-nights', '4', '--step-nights', '2'], ['--rho-min', '0.02']])
 def test_cli_link_on_gpu_path(monkeypatch, survey, tmp_path, extra):
     """`link --device gpu` end to end through the command line."""
     from heliolinc3d_gpu import cli

@@ -89,7 +89,10 @@ def _linker_kwargs(a):
               tref=a.tref, tscale=a.tscale, split_levels=a.split_levels,
               batch_pairs='auto' if str(a.batch_pairs) == 'auto' else int(float(a.batch_pairs)),
               vinf_max=a.vinf_max*KM_S, rate_index={'on': True, 'off': False}.get(a.rate_index, 'auto'),
-              radial=a.radial, rk4_steps='auto' if str(a.rk4_steps) == 'auto' else int(a.rk4_steps))
+              radial=a.radial, rk4_steps='auto' if str(a.rk4_steps) == 'auto' else int(a.rk4_steps),
+              rho_min=a.rho_min)
+    if a.rho_min > 0:
+        print(f'rho-min: arrows with a detection closer than {a.rho_min} au to the observer are dropped', flush=True)
     tk = {}
     if a.rate_range is not None:
         tk['ratemin_deg'], tk['ratemax_deg'] = a.rate_range
@@ -468,6 +471,10 @@ def build_parser():
                    help='also admit unbound arrows up to this hyperbolic excess speed [km/s] (v^2 < 2GM/r + vinf^2); '
                         '0 keeps bound orbits only. For dedicated comet/interstellar-object searches, with a wider '
                         '--rdot-max (see the Unbound objects guide)')
+    g.add_argument('--rho-min', type=float, default=0.0, metavar='AU',
+                   help='drop arrows with a detection closer than this to the observer [au]; 0 (default) keeps all. '
+                        '0.02 (about 8 lunar distances) removes the very slow hypotheses whose r(t) crosses the '
+                        "observer's distance from the Sun, at the price of objects that close")
     g.add_argument('--cr-scale', choices=('down', 'range', 'off'), default='down',
                    help='scale the clustering radius with the median range rho of each hypothesis: down = cr*min(1, '
                         'rho) (close objects only), range = cr*rho (also distant objects: Centaurs, giant-planet '

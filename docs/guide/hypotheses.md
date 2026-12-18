@@ -29,6 +29,18 @@ For \(r\) smaller than the observer's distance from the Sun, a line of sight can
 (default) tests both, which roughly doubles the work for \(r < 1\) au and changes nothing above.
 `roots=(1,)` keeps only the far root.
 
+## Hypotheses through the observer
+
+A hypothesis whose \(r(t)\) crosses the observer's distance from the Sun \(R\) during the window, which happens when
+\(|r_0 - R| < |\dot r|\,\Delta t_{\max}\), puts its sphere through the observer. Near opposition the range is then
+\(\rho \approx |r(t) - R|\), a few hundredths of an au on the nights closest to the crossing. At such ranges almost
+every false tracklet implies a slow, bound object close to Earth, and the arrows crowd into a small volume, so these
+hypotheses can take far longer than their neighbours (with the grid \(r\) 0.5–8 au × 34 and \(\dot r\) ±0.02 au/day
+× 9 on a 14-night window, about 15 of 306). `--rho-min AU` (`HelioLinC(rho_min=)`) drops arrows with a detection
+closer than that to the observer. The default 0 keeps everything. 0.02 au (about 8 lunar distances) only loses objects
+that close (temporarily captured "minimoons" and Earth co-orbitals); 0.05 au removes more of the cost and also loses
+slow close approachers.
+
 ## Reference epoch
 
 `tref` defaults to the middle of the window. All arrows are propagated there, and the output states are given there.

@@ -92,6 +92,7 @@ The stages are:
 | `--var-limit` | Drops loose clusters before the fit. |
 | `--chi2-iters` | Maximum fit iterations (default 100). Converged clusters stop early, so the cost is sublinear. Fewer than 60 leaves real links unconverged. |
 | `--ratemax-deg` | Fewer tracklets. Loses fast NEOs. |
+| `--rho-min` | Speeds up hypotheses whose sphere passes through the observer (see Hypotheses). Loses objects closer than that to Earth. |
 
 ## Memory
 

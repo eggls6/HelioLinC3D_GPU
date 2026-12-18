@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.13 (2026-12)
+
+- **`link --rho-min AU`** (`HelioLinC(rho_min=)`, default 0 = off): drops arrows with a detection closer than
+  `AU` to the observer. A hypothesis whose \(r(t)\) crosses the observer's distance from the Sun during the window
+  puts its sphere through the observer, so detections near opposition land at ranges of a few hundredths of an au.
+  There nearly every false tracklet passes the bound-orbit cut and the arrows crowd together, which made such
+  hypotheses (about 15 of 306 in the DP2 main grid, r = 0.98 au and neighbours) run far longer than the others.
+  With `--rho-min` the speed pre-selection also uses it as the smallest range, so fewer tracklets are streamed.
+  The default changes nothing; 0.02 au (about 8 lunar distances) is suggested for large surveys. See
+  "Hypotheses through the observer" in the Hypotheses guide.
+
 ## 0.3.12 (2026-12)
 
 - **Tracklet building no longer waits on the main process.** Up to 0.3.11 every worker sent its night's pairs back

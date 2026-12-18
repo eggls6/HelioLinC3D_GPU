@@ -98,7 +98,7 @@ usage: heliolinc3d-gpu link [-h] [-o OUTPUT] [--r-min R_MIN] [--r-max R_MAX] [--
                             [--tracklet-workers TRACKLET_WORKERS] [--thin-gap THIN_GAP] [--thin-repeats THIN_REPEATS]
                             [--reattach-arcsec REATTACH_ARCSEC] [--cross-station] [--max-baseline MAX_BASELINE]
                             [--rho-floor RHO_FLOOR] [--cr CR] [--rate-index {auto,on,off}] [--radial {sundman,rk4}]
-                            [--rk4-steps auto|N] [--vinf-max KM_S] [--cr-scale {down,range,off}] [--fixed-radius]
+                            [--rk4-steps auto|N] [--vinf-max KM_S] [--rho-min AU] [--cr-scale {down,range,off}] [--fixed-radius]
                             [--tscale TSCALE] [--min-samples MIN_SAMPLES] [--min-nights MIN_NIGHTS]
                             [--split-levels SPLIT_LEVELS] [--trim TRIM] [--var-limit VAR_LIMIT]
                             [--chi2-iters CHI2_ITERS] [--chi2-max CHI2_MAX] [--chi2-max-3night CHI2_MAX_3NIGHT]
@@ -180,6 +180,9 @@ clustering and filtering:
   --vinf-max KM_S       also admit unbound arrows up to this hyperbolic excess speed [km/s] (v^2 < 2GM/r + vinf^2); 0
                         keeps bound orbits only. For dedicated comet/interstellar-object searches, with a wider
                         --rdot-max (see the Unbound objects guide)
+  --rho-min AU          drop arrows with a detection closer than this to the observer [au]; 0 (default) keeps all.
+                        0.02 (about 8 lunar distances) removes the very slow hypotheses whose r(t) crosses the
+                        observer's distance from the Sun, at the price of objects that close (default: 0.0)
   --cr-scale {down,range,off}
                         scale the clustering radius with the median range rho of each hypothesis: down = cr*min(1,
                         rho) (close objects only), range = cr*rho (also distant objects: Centaurs, giant-planet
