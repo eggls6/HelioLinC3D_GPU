@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.15 (2026-12)
+
+- **`--drop-known`** for `ppdb` and `link` (`ppdb.known_mask`, `convert_files(drop_known=)`): detections already
+  associated with a known Solar System object (`ssObjectId` set and not 0, the DP2 and PPDB convention) are left
+  out before linking. `link --drop-known` applies it to an existing detection file, so no reconversion is needed;
+  in `pipeline`, pass it in `--link-args` (or `--ppdb-args`). Off by default. Known objects then no longer appear as
+  linkages, so recovery of known objects cannot be checked from such a run. The number removed is printed.
+
 ## 0.3.14 (2026-12)
 
 - **Fix: `pipeline` crashed when linking found nothing** (`AttributeError: 'DataFrame' object has no attribute

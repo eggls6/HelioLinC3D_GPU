@@ -376,13 +376,25 @@ def write_table(df, path):
         df.to_csv(path, index=False)
 
 
+def known_mask(det):
+    """Detections associated with a known Solar System object: `ssObjectId` set (not missing, not 0)."""
+    if 'ssObjectId' not in det:
+        raise ValueError('no ssObjectId column: cannot tell which detections belong to known objects')
+    s = det['ssObjectId']
+    if s.dtype.kind in 'iuf' or str(s.dtype) == 'Int64':
+        return (s.notna() & (s.fillna(0) != 0)).to_numpy(bool)
+    t = s.astype(str).str.strip()
+    return (s.notna() & ~t.isin(['', '0', 'nan', 'None', '<NA>'])).to_numpy(bool)
+
+
 def convert_files(paths, output, chunksize=1_000_000, verbose=True, truth=None, truth_radius=1.0,
-                  static_nights=0, static_match='auto', static_radius=1.0, workers=1, **kw):
+                  static_nights=0, static_match='auto', static_radius=1.0, workers=1, drop_known=False, **kw):
     """Convert PPDB files into one HelioLinC detection file (.parquet recommended, or .csv).
 
     `truth`: optional list of PPDB Solar System tables used to label detections (`attach_truth`).
     `static_nights`: if > 0, drop static sources seen on this many nights or more (`static_sources` with
     `static_match` and `static_radius` [arcsec]), over all input files together.
+    `drop_known`: drop detections already associated with a known Solar System object (`known_mask`).
     `workers`: processes converting input files in parallel (one per file, or per data file of a parquet dataset
     directory). Duplicate removal, sorting, the static filter and truth labels run once on the merged set, so
     the result is the same for any number of workers.
@@ -429,6 +441,10 @@ def convert_files(paths, output, chunksize=1_000_000, verbose=True, truth=None, 
     dup = det.obsId.duplicated()
     stats['duplicate obsId'] = int(dup.sum())
     det = det[~dup].sort_values(['time', 'obsId']).reset_index(drop=True)
+    if drop_known:
+        kn = known_mask(det)
+        stats['known (associated with an ssObjectId)'] = int(kn.sum())
+        det = det[~kn].reset_index(drop=True)
     if static_nights and static_nights > 0:
         st = static_sources(det, static_nights, static_match, static_radius)
         stats[f'static (seen on >= {static_nights} nights)'] = int(st.sum())
@@ -509,6 +525,9 @@ def add_arguments(p):
     p.add_argument('--static-nights', type=int, default=0,
                    help='drop static sources seen at the same place on this many nights or more (2 is a good '
                         'choice for DP2); 0 keeps them')
+    p.add_argument('--drop-known', action='store_true',
+                   help='drop detections already associated with a known Solar System object (ssObjectId set); '
+                        'known objects then no longer appear as linkages')
     p.add_argument('--static-match', choices=('auto', 'id', 'position'), default='auto',
                    help='how a static source is recognised: id = same diaObjectId, position = within '
                         '--static-radius; auto = id when diaObjectId is present')
@@ -527,7 +546,8 @@ def run(a):
                   min_reliability=a.min_reliability, drop_negative=not a.keep_negative,
                   drop_dipoles=a.drop_dipoles, drop_flagged=not a.keep_flagged, sigma_floor=a.sigma_floor,
                   sigma_default=a.sigma_default, site=tuple(a.site), ephemeris=a.ephemeris,
-                  static_nights=a.static_nights, static_match=a.static_match, static_radius=a.static_radius)
+                  static_nights=a.static_nights, static_match=a.static_match, static_radius=a.static_radius,
+                  drop_known=a.drop_known)
 
 
 def main(argv=None):

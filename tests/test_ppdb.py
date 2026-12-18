@@ -145,3 +145,37 @@ def test_pipeline_uses_8_ppdb_workers_by_default(monkeypatch, tmp_path):
         with pytest.raises(StopIteration):
             pipeline.run(a)
         assert seen['workers'] == want
+
+
+def test_drop_known(tmp_path):
+    df = pd.read_csv(io.StringIO(CSV), dtype={'diaSourceId': str, 'visit': str})
+    df['ssObjectId'] = [0, 0, 123456789, 0]                 # 0 = not associated (DP2 convention)
+    df['isNegative'] = False
+    df['centroid_flag'] = False
+    p = tmp_path / 'in.csv'
+    df.to_csv(p, index=False)
+    full = ppdb.convert_files([str(p)], str(tmp_path / 'a.parquet'), verbose=False)
+    kept = ppdb.convert_files([str(p)], str(tmp_path / 'b.parquet'), verbose=False, drop_known=True)
+    assert len(full) == 4 and len(kept) == 3
+    assert 171193965953417399 not in set(kept.obsId)
+    assert ppdb.known_mask(full).sum() == 1
+    assert ppdb.known_mask(pd.DataFrame({'ssObjectId': ['', '0', 'x1', None]})).tolist() == [False, False, True, False]
+    with pytest.raises(ValueError):
+        ppdb.known_mask(pd.DataFrame({'a': [1]}))
+
+
+def test_link_drop_known(tmp_path):
+    from heliolinc3d_gpu.cli import build_parser
+    from heliolinc3d_gpu.synthetic import make_synthetic
+    det = make_synthetic(n_mba=20, n_neo=0, false_per_visit=30, seed=2)
+    known = det.obj.isin(['M00000', 'M00001', 'M00002']).to_numpy()
+    det['ssObjectId'] = np.where(known, 99, 0)
+    path = tmp_path / 'det.parquet'
+    det.to_parquet(path)
+    out = tmp_path / 'l.parquet'
+    a = build_parser().parse_args(['link', str(path), '-o', str(out), '--r-min', '2', '--r-max', '3', '--n-r', '4',
+                                   '--rdot-max', '0.005', '--n-rdot', '3', '--drop-known', '--device', 'cpu'])
+    a.func(a)
+    L = pd.read_parquet(out)
+    linked = {str(i) for ids in L.obsIds for i in ids}
+    assert known.sum() == 36 and len(L) >= 10 and not linked & set(det.obsId[known].astype(str))

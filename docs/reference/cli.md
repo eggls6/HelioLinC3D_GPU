@@ -36,7 +36,7 @@ usage: heliolinc3d-gpu ppdb [-h] [-o OUTPUT] [--id-column ID_COLUMN] [--min-snr 
                             [--min-reliability MIN_RELIABILITY] [--keep-negative] [--drop-dipoles] [--keep-flagged]
                             [--sigma-floor SIGMA_FLOOR] [--sigma-default SIGMA_DEFAULT] [--site LON LAT HEIGHT]
                             [--ephemeris EPHEMERIS] [--product PRODUCT] [--truth TRUTH [TRUTH ...]]
-                            [--truth-radius TRUTH_RADIUS] [--static-nights STATIC_NIGHTS]
+                            [--truth-radius TRUTH_RADIUS] [--static-nights STATIC_NIGHTS] [--drop-known]
                             [--static-match {auto,id,position}] [--static-radius STATIC_RADIUS]
                             [--chunksize CHUNKSIZE] [--workers WORKERS]
                             inputs [inputs ...]
@@ -76,6 +76,8 @@ options:
   --static-nights STATIC_NIGHTS
                         drop static sources seen at the same place on this many nights or more (2 is a good choice for
                         DP2); 0 keeps them
+  --drop-known          drop detections already associated with a known Solar System object (ssObjectId set); known
+                        objects then no longer appear as linkages (default: False)
   --static-match {auto,id,position}
                         how a static source is recognised: id = same diaObjectId, position = within --static-radius;
                         auto = id when diaObjectId is present (default: auto)
@@ -95,7 +97,7 @@ usage: heliolinc3d-gpu link [-h] [-o OUTPUT] [--r-min R_MIN] [--r-max R_MAX] [--
                             [--sc-iter SC_ITER] [--dtmin DTMIN] [--dtmax DTMAX] [--ratemax-deg RATEMAX_DEG]
                             [--ratemin-deg RATEMIN_DEG] [--batch-pairs BATCH_PAIRS] [--rate-range MIN MAX]
                             [--rate-bands RATE_BANDS] [--rate-edges RATE [RATE ...]] [--rate-overlap RATE_OVERLAP]
-                            [--tracklet-workers TRACKLET_WORKERS] [--thin-gap THIN_GAP] [--thin-repeats THIN_REPEATS]
+                            [--tracklet-workers TRACKLET_WORKERS] [--drop-known] [--thin-gap THIN_GAP] [--thin-repeats THIN_REPEATS]
                             [--reattach-arcsec REATTACH_ARCSEC] [--cross-station] [--max-baseline MAX_BASELINE]
                             [--rho-floor RHO_FLOOR] [--cr CR] [--rate-index {auto,on,off}] [--radial {sundman,rk4}]
                             [--rk4-steps auto|N] [--vinf-max KM_S] [--rho-min AU] [--cr-scale {down,range,off}] [--fixed-radius]
@@ -152,6 +154,8 @@ tracklets:
   --tracklet-workers TRACKLET_WORKERS
                         processes for building tracklets, one night per task (0: all CPUs); with --window-nights the
                         tracklets of every night are built once and reused by all windows
+  --drop-known          do not link detections already associated with a known Solar System object (ssObjectId
+                        set); same as ppdb --drop-known, for an existing detection file (default: False)
   --thin-gap THIN_GAP   deep-drilling thinning: window [min] in which at most --thin-repeats exposures of one field
                         are linked; 0 keeps all (default: 30.0)
   --thin-repeats THIN_REPEATS

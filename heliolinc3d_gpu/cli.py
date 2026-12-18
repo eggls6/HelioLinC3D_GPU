@@ -150,6 +150,12 @@ def cmd_link(a):
     use_gpu = {'auto': None, 'gpu': True, 'cpu': False}[a.device]
     B = Backend(use_gpu)
     det = read_table(a.detections).reset_index(drop=True)
+    if a.drop_known:
+        from .ppdb import known_mask
+        kn = known_mask(det)
+        det = det[~kn].reset_index(drop=True)
+        print(f'drop-known: removed {int(kn.sum())} detections of known objects (ssObjectId set), '
+              f'{len(det)} left', flush=True)
     mask = purify.thin_exposures(det, a.thin_gap, a.thin_repeats)
     linked = det[mask].reset_index(drop=True)
     if not mask.all():
@@ -445,6 +451,9 @@ def build_parser():
     g.add_argument('--tracklet-workers', type=int, default=0,
                    help='processes for building tracklets, one night per task (0: all CPUs); with --window-nights '
                         'the tracklets of every night are built once and reused by all windows')
+    g.add_argument('--drop-known', action='store_true',
+                   help='do not link detections already associated with a known Solar System object (ssObjectId '
+                        'set); same as ppdb --drop-known, for an existing detection file')
     g.add_argument('--thin-gap', type=float, default=30.0,
                    help='deep-drilling thinning: window [min] in which at most --thin-repeats exposures of one '
                         'field are linked; 0 keeps all')
