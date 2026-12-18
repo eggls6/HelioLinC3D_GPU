@@ -166,7 +166,32 @@ def connected_components(backend, n, i, j):
     return backend.xp.asarray(backend.csgraph.connected_components(g, directed=False)[1])
 
 
-def dbscan(backend, X, eps, min_samples=3, groups=None):
+def hot_cells(xp, X, eps, max_per_cell):
+    """Mask of points in grid cells (side `eps`, all columns) holding more than `max_per_cell` points.
+
+    A real object gives at most a few dozen arrows in a window, spread over a handful of such cells, so a cell
+    with hundreds or thousands is a pile of false arrows (dense fields). DBSCAN would merge anything inside it
+    into one giant cluster that fails the orbit fit, and its neighbour pairs grow as the square of its size."""
+    n = X.shape[0]
+    if n == 0:
+        return xp.zeros(0, dtype=bool)
+    cell = xp.floor(X/eps).astype(xp.int64)
+    cell = cell - cell.min(axis=0)
+    # 64-bit hash of the cell coordinates (wrap-around multiplication); a collision only merges two cells' counts
+    mult = (0x9E3779B97F4A7C15 - (1 << 64), 0xC2B2AE3D27D4EB4F - (1 << 64), 0x165667B19E3779F9,
+            0x27D4EB2F165667C5, 0x94D049BB133111EB - (1 << 64), 0x2545F4914F6CDD1D)
+    key = xp.zeros(n, dtype=xp.int64)
+    for d in range(X.shape[1]):
+        key = key*xp.int64(31) + cell[:, d]*xp.int64(mult[d % len(mult)])
+    order = xp.argsort(key)
+    ks = key[order]
+    cnt = xp.searchsorted(ks, ks, side='right') - xp.searchsorted(ks, ks, side='left')
+    hot = xp.zeros(n, dtype=bool)
+    hot[order] = cnt > max_per_cell
+    return hot
+
+
+def dbscan(backend, X, eps, min_samples=3, groups=None, max_pairs=30_000_000):
     """DBSCAN labels (-1 = noise). Core points match sklearn exactly. A border point reachable from several
     clusters joins the one with the smallest label (sklearn: the first one it meets, order dependent), so CPU
     and GPU give the same labels.
@@ -178,7 +203,7 @@ def dbscan(backend, X, eps, min_samples=3, groups=None):
     labels = -xp.ones(n, dtype=xp.int64)
     if n == 0:
         return labels
-    i, j = neighbour_pairs(xp, X, eps, groups=groups)
+    i, j = neighbour_pairs(xp, X, eps, groups=groups, max_pairs=max_pairs)
     deg = bincount(xp, i, minlength=n) + bincount(xp, j, minlength=n) + 1
     core = deg >= min_samples
     if not bool(core.any()):

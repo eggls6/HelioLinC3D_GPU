@@ -54,8 +54,14 @@ clusters.
   not depend on the batch size. The `link` output names the GPU and the batch size. The arrows of one hypothesis
   are then clustered in one piece if they fit in half of the free GPU memory (about 400 bytes each), otherwise
   in slabs along their position coordinate of largest spread, each widened by 10 clustering radii so that every
-  cluster lies whole in at least one slab; a slab that still runs out of memory is cut in two again. Only the
-  detections of a window have to fit on the GPU at once. Neighbour search in clustering is done in chunks of 2 million candidate pairs.
+  cluster lies whole in at least one slab; a slab that still runs out of memory is cut in two again. A slab that
+  keeps more than three quarters of its parent's arrows (a dense pile narrower than the overlap) is not cut again.
+  It is clustered once, and if its neighbour pairs still do not fit, arrows in cells of one clustering radius that
+  hold more than 1000 (then 300, then 100) arrows are dropped first. A real object gives a few dozen arrows per
+  window, and DBSCAN would merge anything inside such a pile into one cluster that fails the fit. The number dropped
+  is printed and shown by `HELIOLINC_PROFILE=1`. Only the detections of a window have to fit on the GPU at once.
+  Neighbour search in clustering is done in chunks of 2 million candidate pairs, with up to a quarter of the free
+  GPU memory for the neighbour pairs (about 48 bytes each; 100 million pairs on the CPU).
 
   Check the GPU CuPy sees with
   `python -c "import cupy as cp; d=cp.cuda.Device(); print(d.id, cp.cuda.runtime.getDeviceProperties(d.id)['name'], cp.cuda.runtime.memGetInfo())"`.

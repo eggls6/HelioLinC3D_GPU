@@ -193,10 +193,11 @@ class HelioLinC:
         self.nbatches = -(-len(p)//self.batch) if len(p) else 0
         self._dev = self._pair_batch(0, len(p)) if self.nbatches == 1 else None   # one batch: keep on device
         self.stats = dict(arrows_eval=0, arrows_adm=0, t_hyp=0.0, splits=0, tiles=0, skipped=0, t_wait_host=0.0,
-                          t_batches=0.0, streamed=0, t_rate_index=0.0)
+                          t_batches=0.0, streamed=0, t_rate_index=0.0, hot_arrows=0)
         self.rate_index = rate_index
         self._ri = None                 # rate index (built on first use), see _build_rate_index
         self.max_arrows = None          # arrows clustered at once on the GPU; None: from free memory
+        self.max_pairs = None           # neighbour pairs per DBSCAN pass; None: from free memory
         # HELIOLINC_PROFILE=1: one line per hypothesis on stderr with the time in tracklet batches, in waiting
         # for host reads and in clustering
         self.profile = os.environ.get('HELIOLINC_PROFILE', '') not in ('', '0')
@@ -483,7 +484,8 @@ class HelioLinC:
             isbad = np.zeros(nxt, bool); isbad[bad] = True
             idx = np.flatnonzero(isbad[np.where(lab_h >= 0, lab_h, 0)] & (lab_h >= 0))
             grp = np.unique(lab_h[idx], return_inverse=True)[1].ravel()
-            sub = self.B.host(dbscan(self.B, X6[xp.asarray(idx)], e, self.min_samples, groups=xp.asarray(grp)))
+            sub = self.B.host(dbscan(self.B, X6[xp.asarray(idx)], e, self.min_samples, groups=xp.asarray(grp),
+                                     max_pairs=self._max_pairs()))
             lab_h[idx] = np.where(sub >= 0, sub + nxt, -1)
             self.stats['splits'] += int(bad.size)
             k = int(sub.max()) + 1 if sub.size else 0
@@ -512,7 +514,7 @@ class HelioLinC:
         xp = self.xp
         out = []
         t0, w0, b0 = time.time(), self.stats['t_wait_host'], self.stats['t_batches']
-        s0 = self.stats['streamed']
+        s0 = self.stats['streamed']; h0 = self.stats['hot_arrows']
         # several batches: one pass over them for both roots (each batch read and sent once); arrows are on the host
         # then. One batch stays on the device anyway: one root at a time keeps less device memory in use.
         multi = self._dev is None and self.nbatches > 1
@@ -546,7 +548,9 @@ class HelioLinC:
                   f'{self.nbatches} tracklet batches (of which {self.stats["t_wait_host"] - w0:.1f}s waiting for '
                   f'host reads), {time.time() - t0 - tb:.1f}s clustering; {len(out)} clusters; streamed '
                   f'{st:,} of {len(self.p_host):,} tracklets'
-                  + (' (rate index)' if self._ri is not None else ''), file=sys.stderr,
+                  + (' (rate index)' if self._ri is not None else '')
+                  + (f'; {self.stats["hot_arrows"] - h0:,} arrows dropped in dense piles'
+                     if self.stats['hot_arrows'] > h0 else ''), file=sys.stderr,
                   flush=True)
         return out
 
@@ -570,8 +574,26 @@ class HelioLinC:
         except Exception:
             return None
 
+    def _max_pairs(self):
+        """Neighbour pairs one DBSCAN pass may hold: a quarter of the free GPU memory at about 48 bytes per pair
+        (pair indices, degrees, core masks, components); 100 million on the CPU."""
+        if self.max_pairs is not None:
+            return self.max_pairs
+        if not self.B.gpu:
+            return 100_000_000
+        try:
+            return max(30_000_000, int(0.25*self.B.free_bytes()/48))
+        except Exception:
+            return 30_000_000
+
     def _cluster_tiled(self, sel, X3, V3, eps, r0, rdot0, root, cap, depth):
-        """Cluster host arrows in overlapping slabs of at most about `cap` arrows each."""
+        """Cluster host arrows in overlapping slabs of at most about `cap` arrows each.
+
+        A slab that holds most of its parent's arrows (a dense pile narrower than the slab overlap) cannot be cut
+        further; cutting it again would redo nearly all the work at every level. Such a set is clustered once, and
+        if its neighbour pairs still do not fit, arrows in hot cells (`cluster.hot_cells`: more than 1000, then
+        300, then 100 arrows in one cell of the clustering radius) are dropped first; the number dropped is
+        counted in `stats['hot_arrows']`."""
         xp = self.xp
         n = len(sel)
         if n <= cap or depth > 12:   # fits, or no further cutting
@@ -580,8 +602,7 @@ class HelioLinC:
             except MemoryError:
                 self._free_device()
                 if depth > 12 or n < 2*self.min_samples:
-                    self.stats['skipped'] += 1
-                    return []
+                    return self._cluster_pruned(sel, X3, V3, eps, r0, rdot0, root)
                 cap = n//2
         ax = int(np.argmax(X3.max(axis=0) - X3.min(axis=0)))
         x = X3[:, ax]
@@ -589,24 +610,55 @@ class HelioLinC:
         k = -(-n//cap)
         cuts = x[order[np.linspace(0, n - 1, k + 1).astype(np.int64)]]
         halo = 10*eps
-        out = []
+        slabs = []
         for i in range(k):
             lo, hi = cuts[i] - halo, cuts[i + 1] + halo
             m = np.flatnonzero((x >= lo) & (x <= hi))
-            if len(m) < self.min_samples:
-                continue
+            if len(m) >= self.min_samples:
+                slabs.append(m)
+        if any(len(m) > 0.75*n for m in slabs):     # the cut does not shrink the set: no further cutting
+            return self._cluster_pruned(sel, X3, V3, eps, r0, rdot0, root)
+        out = []
+        for m in slabs:
             self.stats['tiles'] += 1
-            # a slab that cannot shrink (a dense pile within one halo) is tried as a whole once
-            out.extend(self._cluster_tiled(sel[m], X3[m], V3[m], eps, r0, rdot0, root, cap,
-                                           depth + 1 if len(m) < n else 99))
+            out.extend(self._cluster_tiled(sel[m], X3[m], V3[m], eps, r0, rdot0, root, cap, depth + 1))
         return out
+
+    def _cluster_pruned(self, sel, X3, V3, eps, r0, rdot0, root):
+        """Cluster a set that cannot be cut into slabs: as a whole, else without the arrows of hot cells."""
+        from .cluster import hot_cells
+        xp = self.xp
+        for limit in (None, 1000, 300, 100):
+            if limit is None:
+                keep = np.arange(len(sel))
+            else:
+                X6 = np.concatenate([np.asarray(X3), np.asarray(V3)*self.tscale], axis=1)
+                hot = self.B.host(hot_cells(xp, xp.asarray(X6), eps, limit))
+                keep = np.flatnonzero(~hot)
+                if len(keep) == len(sel):
+                    continue
+            try:
+                out = self._cluster(xp.asarray(sel[keep]), xp.asarray(X3[keep]), xp.asarray(V3[keep]), eps, r0,
+                                    rdot0, root)
+            except MemoryError:
+                self._free_device()
+                continue
+            dropped = len(sel) - len(keep)
+            if dropped:
+                self.stats['hot_arrows'] += dropped
+                import sys
+                print(f'dense pile at r={r0:.4g} rdot={rdot0:+.4g}: dropped {dropped:,} of {len(sel):,} arrows in '
+                      f'cells with more than {limit} arrows', file=sys.stderr, flush=True)
+            return out
+        self.stats['skipped'] += 1
+        return []
 
     def _cluster(self, sel, X3, V3, eps, r0, rdot0, root):
         """Clusters of one set of arrows (device arrays) -> candidate tuples."""
         xp = self.xp
         out = []
         X6 = xp.concatenate([X3, V3*self.tscale], axis=1)
-        lab = dbscan(self.B, X6, eps, self.min_samples)
+        lab = dbscan(self.B, X6, eps, self.min_samples, max_pairs=self._max_pairs())
         if self.split_levels:
             lab = self._split(X6, lab, sel, eps)
         m = xp.nonzero(lab >= 0)[0]

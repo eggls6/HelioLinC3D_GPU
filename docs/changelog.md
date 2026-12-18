@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.16 (2026-12)
+
+- **Fix: clustering could run for hours in dense fields.** When the arrows of a hypothesis exceeded the
+  neighbour-pair limit, they were cut into slabs that overlap by 10 clustering radii, and each slab was cut again.
+  A dense pile of false arrows (crowded DP2 fields, outer-belt run at r = 4 au) is narrower than that overlap, so
+  every slab kept almost all arrows and every level redid the whole job, up to about 4000 times (seen with
+  py-spy: 15 levels of `_cluster_tiled` while the GPUs idled). Now a slab that keeps more than three quarters of its
+  parent's arrows is not cut again. It is clustered once, and if that still does not fit, arrows in cells of one
+  clustering radius holding more than 1000 (then 300, then 100) arrows are dropped first (`cluster.hot_cells`).
+  A real object gives a few dozen arrows per window, and DBSCAN would merge anything inside such a pile into one
+  cluster that fails the fit. The number dropped is printed, and counted in `stats['hot_arrows']`.
+- The neighbour-pair limit of one DBSCAN pass is a quarter of the free GPU memory at about 48 bytes per pair, not a
+  fixed 30 million (100 million on the CPU; `HelioLinC.max_pairs` overrides it).
+- Same candidates as before wherever clustering fitted (`tests/test_tiles.py`, also with the strict CuPy stand-in).
+
 ## 0.3.15 (2026-12)
 
 - **`--drop-known`** for `ppdb` and `link` (`ppdb.known_mask`, `convert_files(drop_known=)`): detections already
