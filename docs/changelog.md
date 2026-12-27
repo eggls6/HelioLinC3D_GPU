@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.17 (2026-12)
+
+- **CI fix, tests only:** `test_pipeline_uses_8_ppdb_workers_by_default` failed on Python 3.10 and 3.11. Its stand-in
+  for the converter raised `StopIteration` through a generator, which those versions turn into a `RuntimeError`. It
+  now raises its own exception from a plain function. No change to the linker or the pipeline.
+
 ## 0.3.16 (2026-12)
 
 - **Fix: clustering could run for hours in dense fields.** When the arrows of a hypothesis exceeded the

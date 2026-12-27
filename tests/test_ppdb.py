@@ -138,11 +138,19 @@ def test_pipeline_uses_8_ppdb_workers_by_default(monkeypatch, tmp_path):
     a = build_parser().parse_args(['pipeline', 'x.parquet'])
     assert a.ppdb_workers == 8
     seen = {}
-    monkeypatch.setattr(ppdb, 'convert_files', lambda paths, out, **k: seen.update(k) or (_ for _ in ()).throw(StopIteration))
+
+    class Stop(Exception):
+        pass
+
+    def fake_convert(paths, out, **k):          # records the options and ends the pipeline here
+        seen.update(k)
+        raise Stop
+
+    monkeypatch.setattr(ppdb, 'convert_files', fake_convert)
     from heliolinc3d_gpu import pipeline
     for extra, want in (([], 8), (['--ppdb-args=--workers 3'], 3), (['--ppdb-workers', '2'], 2)):
         a = build_parser().parse_args(['pipeline', 'x.parquet', '-o', str(tmp_path / 'out'), *extra])
-        with pytest.raises(StopIteration):
+        with pytest.raises(Stop):
             pipeline.run(a)
         assert seen['workers'] == want
 
